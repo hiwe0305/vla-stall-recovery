@@ -1,0 +1,126 @@
+# XR: Xiaomi-Robotics-1 (XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa365) as a fourth policy for the
+# recovery audit (journal version).
+# Declared 2026-12-07 09:45, before any XR-1 rollout; the authors asked for it after RK0.
+#
+# Policy: XR-1 (5.4B, Qwen3-VL backbone, flow-matching action head, 5 steps) finetuned for
+# RoboCasa365. Published success (its repository's eval_robocasa365/summary.json: split
+# "pretrain", task set target50, 50 episodes per task, seed 7): PreSoakPan 0.76, RinseSinkBasin
+# 0.60, StackBowlsCabinet 0.72, WashLettuce 0.84 (mean 0.73; 0.573 over the 50 tasks). Our
+# episodes use the target kitchens (split "target", the GR00T scenes), so a lower rate is possible.
+# Runtime (scripts/xr1_policy.py, envs/xr1): inputs, prompt, crop and action decoding as XR-1's
+# own evaluator (eval_robocasa365/entry.py): a 4-frame window, 2 steps apart, of the three cameras
+# and the 14-d state (c4_rollouts.py with C4_HISTORY=4:2: the episode keeps the window, a replay
+# renders the window's steps before the branch point, live phase only), 16 actions executed per
+# call, actions in robocasa's convert_action order, flash attention 2, bfloat16. The model is
+# stateless; its flow noise is drawn on the GPU after torch.manual_seed(call seed).
+#
+# XR0 screen (~3 CU, one L4), data/c4_xr1:
+#   base episodes 0-9 of PreSoakPan, RinseSinkBasin, StackBowlsCabinet, WashLettuce (seeds of
+#   c4_seeds.json, scenes of data/c4: C4_META_FROM, paired with GR00T, pi0.5 and REKI episode by
+#   episode), then the window check (mem-check) at calls 208 and 608 (multiples of 16) of every
+#   base episode long enough: replay to the call, the window rendered as in the live run, call
+#   with the base run's seed, compare with the stored actions; then the same call with an empty
+#   window (the current frame repeated), which shows how much the window moves the actions.
+#   PASS (runtime) if pooled successes >= min_successes and successes in >= min_tasks tasks.
+#   PASS (window replay) if the replayed-window chunk equals the stored one (max abs diff <=
+#     repro_tol) in >= min_repro of the checks, and the empty-window chunk differs (> repro_tol)
+#     in at least one check.
+#   Reported either way: SR per task against GR00T, pi0.5 and REKI on the same 40 episodes,
+#   check differences, the repeat of a call (determinism), ms per call.
+#   If the runtime fails: the state / camera / action order are checked against XR-1's evaluator
+#   before anything else; nothing is tuned on outcomes.
+# XR1 (only after XR0 passes and the authors confirm compute): the full audit as RK1 / P5-S,
+#   declared in this file before its first rollout.
+#
+# Change log
+# 2026-12-07 18:20, XR0 result (one L4, 14:58-18:16; data/c4_xr1, logs c4_xr1/mem_check). The
+#   first setup exec lost its connection and was retried; nothing else changed.
+#   runtime PASS: 27/40 successes (PreSoakPan 7, RinseSinkBasin 5, StackBowlsCabinet 7,
+#     WashLettuce 8), successes in 4 tasks. Same 40 episodes (base_state_hash equal to data/c4 on
+#     40/40): GR00T 28/40, pi0.5 12/40, REKI 17/40. XR-1's published pretrain-kitchen rates of
+#     these 4 tasks average 0.73; 0.675 here in the target kitchens.
+#   window replay PASS: 76/76 replays ok (36 base episodes reach call 608); replayed-window chunk
+#     within repro_tol in 71/76 (0.934), all 71 exactly equal (call 208: 39/40, call 608: 32/36;
+#     misses: three gripper flips, 2.0, RinseSinkBasin 0 at 608 and StackBowlsCabinet 3 at 208 and
+#     608, and 0.02 / 0.023); empty-window chunk differs in 76/76 (min 0.048, median 0.457), so the
+#     window acts and the replay restores it. Repeat of the empty-window call identical in 76/76.
+#     Server 482 ms per call (busy 90-95% with 6 workers).
+# 2026-12-07 19:40, XR1 declared before any XR1 rollout (the authors confirmed the compute after XR0):
+#   the full audit as P5-S / RK1 (08_pi05.toml, 09_reki.toml), run directory data/c4_xr1.
+#   Base: episodes 0-49 per task of the 4 discovery tasks (0-9 are XR0's, same code and hardware,
+#     kept), GR00T's scenes and seeds (C4_META_FROM=data/c4): the same 200 episodes as GR00T,
+#     pi0.5 and REKI. Trigger as 03_online_first_run.toml (q 0.95, D cross-fitted on this run's successes).
+#     Projection before any XR1 base episode: GR00T alarms 71 of these 200 (success 122/200) and
+#     XR-1's screen rate is close to GR00T's, so fewer than min_alarmed is likely. The alarm count
+#     is read from the base records alone (no arm run); below min_alarmed the authors decide, before
+#     any arm, whether to add base episodes (c4_seeds.json has 50 per task: new seeds would be
+#     drawn offline and declared here first) or to run the arms underpowered.
+#   Arms on every alarmed episode, all rollouts on L4, live replay (the window's steps rendered),
+#     seeds shared by index j (policy_seed(task, episode, 100 + j)): placebo AUfreshL G 4, home
+#     G 4, reseed G 2, AUsameL. Placebo and same-seed arms continue from the first call of the base
+#     run at or after the alarm (a multiple of 16: chunk below); home and reseed start at the alarm
+#     as for GR00T and pi0.5 (XR-1 is stateless: only the window, which the replay renders). The
+#     window restarts after the scripted home return (its first frame repeated, as at an episode
+#     start); the reseed arm keeps the window of the base run.
+#   Estimands, PRIMARY (tau_return = home - reseed, symmetric reading, margin
+#     equivalence_margin), secondary, sanity and budget analyses exactly as 08_pi05.toml
+#     (p5s.analyze with this file's [s2] / [budget]).
+#   Cost: ~160 base episodes + ~1,000 branch items, 2 L4 VMs, N = 6, ~40-50 CU (server-bound:
+#     ~0.48 s per call of 16 actions).
+# 2026-12-07 23:15, XR1 base 0-49 complete (200 records; 10-49 on one L4, 20:31-23:09), no arm
+#   run. Base SR: PreSoakPan 38/50, RinseSinkBasin 28/50, StackBowlsCabinet 39/50, WashLettuce
+#   32/50 (137/200; GR00T 122/200 on the same episodes). Alarmed (r3.alarms, q 0.95): 11 / 11 /
+#   11 / 12 = 45 < min_alarmed (false alarms 2 per task). Stopped before any arm: the authors decide.
+# 2026-12-07 23:20, the authors chose to add base episodes (option A): XR1 base goes to 100 episodes
+#   per task. Episodes 50-74: the seeds drawn for RK1 (c4_seeds.json, default_rng(20261207); the
+#   same episodes as REKI); episodes 75-99: drawn now (default_rng(20261208), same order and rule).
+#   No GR00T scene for 50-99 (scenes from the env seed). episodes_per_task 50 -> 100 below; the
+#   alarms are recomputed on all 400 before any arm. Expected ~90 alarmed. If fewer than
+#   min_alarmed have every arm, the arms still run (no further base episodes) and the primary
+#   reading is labelled "underpowered" (as 07_fresh_episodes.toml part R).
+# 2026-12-08 08:25, XR1 base 0-99 complete (400 records; 50-99 on one L4, 01:33-02:06 and, after
+#   the Colab login expired and the VM was reclaimed, 05:20-08:22, resumed from the pulled
+#   records), no arm run. Base SR: PreSoakPan 72/100, RinseSinkBasin 62/100, StackBowlsCabinet
+#   83/100, WashLettuce 70/100. Alarmed (recomputed on all 400): 26 / 14 / 22 / 21 = 83 >=
+#   min_alarmed (false alarms 5 / 3 / 6 / 4). The arms run next (two shards, as P5-S / RK1).
+# 2026-12-08 21:15, XR1 result (data/c4_xr1; arms on two L4 VMs, shard 0 11:24-19:30, shard 1
+#   16:40-21:05; the Colab login expired at 20:47, the VM survived and the watcher was reattached
+#   after a new login). No rule, arm or seed changed. 83 alarmed episodes
+#   (PreSoakPan 26, RinseSinkBasin 14, StackBowlsCabinet 22, WashLettuce 21), 913 branch items,
+#   replay failures 0.
+#   PRIMARY tau_return (home - reseed) = +0.018, CI90 [-0.039, +0.072]: INCONCLUSIVE.
+#   tau_reroll -0.027 [-0.057, +0.003] INCONCLUSIVE; tau_total -0.009 [-0.066, +0.048]
+#   INCONCLUSIVE; base - placebo -0.033 [-0.087, +0.027] INCONCLUSIVE (p exchangeable 0.20).
+#   Rates after the alarm: base 0.217, placebo 0.250, home 0.241, reseed 0.223.
+#   B1 placebo - matched +0.027 [+0.009, +0.051]; home - matched +0.018 [-0.033, +0.072].
+#   B2 admission 0.33 (PreSoakPan 0.15, RinseSinkBasin 0.00, StackBowlsCabinet 0.64, WashLettuce
+#   0.43); gate - placebo +0.033 [-0.003, +0.072]; gate - always home +0.042 [+0.003, +0.081];
+#   gate - random within task +0.028 [+0.006, +0.052]: SELECTS (as GR00T part R, +0.027
+#   [+0.008, +0.047]). B3 slope +0.076 [-0.041, +0.217]. Secondaries, no multiplicity correction.
+#   Same-seed check (AUsameL): 57/83 reproduced the base outcome, all on L4 (p5s.analyze's split
+#   by pi0.5's base hardware, L4 4/7 / A100 53/76, is by episode number only and does not apply).
+
+[xr0]
+episodes = 10
+min_successes = 8
+min_tasks = 3
+repro_tol = 0.001
+min_repro = 0.8
+check_at = [208, 608]
+
+[s2]  # XR1, read by c4_rollouts.py under C4_S2=1 C4_S2_GATES=projects/self_forecast_rl/10_xr1.toml
+episodes_per_task = 100
+chunk = 16  # XR-1 executes 16 actions per call
+placebo_group_size = 4
+r3_methods = ["home", "reseed"]
+r3_group_sizes = { home = 4, reseed = 2 }
+equivalence_margin = 0.05
+min_effect = 0.05
+n_boot = 2000
+max_replay_fail = 0.05
+min_alarmed = 80
+
+[budget]
+cost_steps = 172
+tau = 1.0
+ratio_cap = 3.0

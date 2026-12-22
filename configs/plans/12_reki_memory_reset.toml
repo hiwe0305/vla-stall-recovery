@@ -1,0 +1,55 @@
+# RK2: does a stateful policy recover better from home with its memory reset? (journal version;
+# the authors chose it 2026-12-09 among the priority-3 experiments.) Declared 2026-12-09 10:20, before
+# any RK2 rollout. Run directory data/c4_reki (RK1's base, alarms and arms, 09_reki.toml).
+#
+# Policy: REKI-2B (09_reki.toml): register memory chained over the episode's calls. In RK1 the
+# home arm kept the memory through the return: its first call after the scripted return chained on
+# the calls before the alarm. RK2 adds one arm on the same 100 alarmed episodes:
+#   home_mr (G 4): the same branch point (the first call of the base run at or after the alarm),
+#   memory rebuilt by the warm calls before it, the same home return (drive_to) and online trigger
+#   (at most two recoveries), and after EACH return the policy starts a fresh memory (its next call
+#   resets the stream, as at an episode start; c4_rollouts.py run_online, r3.resets_memory).
+#   Seeds: policy_seed(task, episode, 100 + j), j = 0..3, the seeds of RK1's home draws j, so
+#   home_mr and home differ only in the memory reset.
+# Estimands (per alarmed episode, mean over its draws; paired; 90% CI by bootstrap over episodes
+#   within task, n_boot 2000, as RK1):
+#   PRIMARY delta_mem = home_mr - home, symmetric reading with margin 0.05 (BENEFICIAL >= 0.05 and
+#     lower bound > 0; HARMFUL <= -0.05 and upper bound < 0; EQUIVALENT if the CI is within
+#     +-0.05; else INCONCLUSIVE).
+#   Secondary: home_mr - reseed, home_mr - placebo (RK1's arms), and delta_mem on the alarmed
+#     base successes (false alarms) and failures separately (descriptive).
+#   Sanity: replay failures <= max_replay_fail; every RK1-alarmed episode (100) has 4 home_mr draws.
+# Cost: 400 branch items on one L4 (N = 6), ~6 h, ~14 CU.
+#
+# Change log
+# 2026-12-09 22:00, RK2 result (data/c4_reki; one L4, 10:28-12:52, then the Colab login expired
+#   and the VM was reclaimed; resumed 18:44-21:55 from the 210 pulled records). No rule, arm or seed
+#   changed. Analysis: rk2.py (records only). 100 alarmed episodes, every one with 4 home_mr draws;
+#   home_mr items 400, replay failures 0, memory reset recorded in 400/400.
+#   PRIMARY delta_mem (home_mr - home) = +0.015, CI90 [-0.010, 0.040] (CI95 [-0.015, 0.045]):
+#   EQUIVALENT. Resetting REKI's memory after the return does not change the outcome.
+#   Secondary: home_mr - reseed -0.007 [-0.052, 0.037] INCONCLUSIVE; home_mr - placebo 0.000
+#   [-0.043, 0.043] EQUIVALENT. Split (descriptive): on the 8 alarmed base successes delta_mem
+#   +0.094 [-0.062, 0.250], home_mr - reseed -0.312 [-0.500, -0.125]; on the 92 failures delta_mem
+#   +0.008 [-0.014, 0.030], home_mr - reseed +0.019 [-0.022, 0.065].
+#   Rates after the alarm: base 0.080, placebo 0.108, home 0.093, home_mr 0.108, reseed 0.115.
+#   Reading: the return gives REKI nothing with or without the memory it carries back; RK1's
+#   null is not an artefact of stale memory after the return.
+
+[s2]  # read by c4_rollouts.py under C4_S2=1 C4_S2_GATES=projects/self_forecast_rl/12_reki_memory_reset.toml
+episodes_per_task = 75
+chunk = 20
+placebo_group_size = 4
+r3_methods = ["home_mr"]
+r3_group_sizes = { home_mr = 4 }
+r3_start_chunk = 20
+equivalence_margin = 0.05
+min_effect = 0.05
+n_boot = 2000
+max_replay_fail = 0.05
+min_alarmed = 80
+
+[budget]
+cost_steps = 172
+tau = 1.0
+ratio_cap = 3.0

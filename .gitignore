@@ -1,0 +1,15 @@
+# records, weights and everything that is downloaded or produced
+/data/runs/
+/data/download/
+/checkpoints/
+/outputs/
+/dist/
+/third_party/
+/.venvs/
+
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.DS_Store

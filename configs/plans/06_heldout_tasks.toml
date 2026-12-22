@@ -1,0 +1,116 @@
+# Step 2: does returning a stalled frozen VLA to its home pose beat the untreated continuation
+# (the placebo) on tasks it was not selected on? Declared 2026-12-03, before any step-2 rollout,
+# after the audit and the live-replay check (05_continue_arm_and_replay.toml change log); the authors
+# approved 8 tasks.
+#
+# Why: on the 71 alarmed GR00T episodes of the C4 tasks, against the live placebo (AUfreshL),
+# home +0.102 [0.039, 0.165], home_j +0.060, reseed +0.039 [-0.011, 0.092]; the base run sits
+# 0.08 below the placebo, so every R3 comparison against the base run was inflated. home was
+# picked among six methods on those same episodes (winner's curse), so the confirmation must come
+# from episodes that played no part in the choice: four new tasks.
+#
+# Tasks. Candidates: the RoboCasa365 Composite-Seen tasks (the checkpoint's training set; robocasa
+# dataset_registry TARGET_TASKS["composite_seen"]) outside the C4 four, with an official horizon
+# <= 3000 (cost): DeliverStraw, GetToastedBread, KettleBoiling, LoadDishwasher, PrepareCoffee,
+# ScrubCuttingBoard, SetUpCuttingStation, SteamInMicrowave, StirVegetables, StoreLeftoversInBowl
+# (PackIdenticalLunches 3900 and SearingMeat 4350 left out). RoboCasa-Shift's stage-spec tasks
+# WaffleReheat / ArrangeBreadBasket / WeighIngredients / RecycleBottlesByType are not
+# Composite-Seen and are not candidates. RoboCasa-Shift screened all 16 Composite-Seen tasks with
+# this checkpoint and only the C4 four reached 12/20, so the new tasks are expected below ~0.6:
+# step 2 is also a lower competence level of the same policy (task and competence confounded;
+# reported as such).
+# Screen: base episodes 0-9 of every candidate (configs/s2_seeds.json; same runtime, policy and
+#   per-call seeding as C4). Eligible: screen_min_success <= successes <= screen_max_success (the
+#   trigger's threshold is learned from successes, the arms need failures). The n_tasks eligible
+#   tasks with the most successes are chosen (ties: shorter horizon, then candidate order). Fewer
+#   than min_tasks eligible -> stop and report (fallback, the authors' choice: episodes 50-99 of the
+#   C4 four). The choice is made by s2.select from the records alone, before any branch.
+# Base: episodes 0 .. episodes_per_task - 1 of each chosen task (the screen episodes included).
+# No audited stage spec exists for these tasks: no milestones are recorded (NullTracker); the
+#   trigger (gripper command gaps, 03_online_first_run.toml), the arms and official success do not use them.
+#
+# Arms, on every alarmed base episode (r3.alarms, trigger_quantile of 03_online_first_run.toml, cross-fitted),
+# all with the live replay (C4_OBS_PHASE=live), fresh seeds 100 + j shared across arms:
+#   placebo  AUfreshL: from the first policy call at or after the alarm, fresh seed, no recovery
+#            (audit.plan_live), placebo_group_size rollouts
+#   home     R3 home (controller return to the episode's first configuration, then the online
+#            trigger, k_max of 03_online_first_run.toml), r3_group_sizes.home rollouts
+#   reseed   R3 reseed, r3_group_sizes.reseed rollouts
+#   AUsameL  same seed, pipeline check (reported, not gated)
+# Estimands: per-episode success means; paired differences averaged over alarmed episodes;
+#   90% CI by bootstrap over episodes stratified by task (n_boot).
+#
+# PRIMARY (the four new tasks only), D = home - placebo:
+#   HOME WORKS        D >= min_effect and CI lower bound > 0
+#   HOME = PLACEBO    CI inside [-equivalence_margin, +equivalence_margin]
+#   INCONCLUSIVE      otherwise
+# Secondary (reported with CIs, no decision): reseed - placebo, home - reseed; the same on the
+#   8 tasks pooled (C4 four from data/c4: AUfreshL G=4, home and reseed G=2); base - placebo and
+#   the exchangeability p (does the low base draw recur?); false-alarm cost of home (success lost
+#   on alarmed base successes); per-task differences; AUsameL reproduction.
+# Sanity (else no verdict): replay failures <= max_replay_fail of the branch items ("fix the
+#   setup"); >= min_alarmed alarmed episodes with all arms ("underpowered": the authors decide
+#   whether to add episodes before any reading).
+# Power (from the variances of the 71 C4 episodes): with ~150 alarmed episodes and G = 4,
+#   CI half-width ~0.04 and power ~0.85 for D = 0.07.
+# Cost (from measured times, 8 workers on one L4): screen ~5 CU, base ~8 CU, arms ~35 CU.
+#
+# Change log
+# 2026-12-03, 19:35, SCREEN RESULT (s2.select, base episodes 0-9, data/c4_s2; no branch run yet).
+#   Successes /10: DeliverStraw 0, GetToastedBread 0, KettleBoiling 7, LoadDishwasher 7,
+#   PrepareCoffee 2, ScrubCuttingBoard 7, SetUpCuttingStation 0, SteamInMicrowave 2,
+#   StirVegetables 2, StoreLeftoversInBowl 4. 100/100 records, 100 videos, no traceback.
+#   Eligible 7; CHOSEN (declared rule): ScrubCuttingBoard, KettleBoiling, LoadDishwasher,
+#   StoreLeftoversInBowl.
+#   Alarm projection, from the screen episodes alone (noisy: ~3 failures per task): on the chosen
+#   tasks 9/15 failures alarmed plus ~1 false alarm per task, i.e. ~80-95 alarmed episodes at 75
+#   episodes per task, possibly below min_alarmed (100). Run order changed, the analysis is not:
+#   the base phase runs alone first; the alarm count is read from the base records (no arm
+#   outcome seen); then the arms. Below min_alarmed, the authors decide whether to add base
+#   episodes before the arms (the declared "underpowered" path, taken before any arm runs).
+# 2026-12-04, 00:05, BASE RESULT AND SIZE CHANGE (base records only; no arm has run).
+#   75 episodes per chosen task (300/300 records, no traceback). Base SR: ScrubCuttingBoard
+#   48/75, KettleBoiling 49/75, LoadDishwasher 51/75, StoreLeftoversInBowl 32/75. Alarmed
+#   (r3.alarms, q 0.95): failures 9/27, 15/26, 22/24, 41/43; false alarms 3, 3, 3, 2; total 98 <
+#   min_alarmed. The authors chose to add base episodes: episodes_per_task 75 -> 100 (seeds for
+#   episodes 75-99 from numpy default_rng(20261204), s2_seeds.json; episodes 0-74 unchanged).
+#   Expected ~130 alarmed. The alarms are recomputed on all 100 episodes (cross-fitted D), so
+#   some alarm steps of episodes 0-74 may move; the arms run only after the base is complete.
+#   Nothing else changes (min_alarmed stays 100).
+# 2026-12-05, 07:30, STEP 2 RESULT (sfrl s2, outputs/self_forecast_rl/s2/c4_s2/2026-12-05).
+#   Base 100 per task: SR Scrub 62, Kettle 64, LoadDishwasher 61, StoreLeftovers 45; alarmed 16 /
+#   28 / 39 / 55 = 138. Arms: 1508/1518 items (the VM was reclaimed after the colab token expired
+#   at 02:18; the last 10 StoreLeftovers R3 items and all videos of this job were lost; the
+#   records were pulled at 02:08). 136 episodes have every arm (2 StoreLeftovers episodes lack
+#   reseed; loss set by shard order, not by outcome). Replay failures 0.
+#   Rates on the 136: base 0.118, placebo 0.131, home 0.088, reseed 0.118.
+#   PRIMARY home - placebo -0.042 [-0.085, -0.004] -> INCONCLUSIVE by the declared rule (not
+#   >= +0.05; CI not inside +-0.05). The CI lies below 0 and excludes the C4 estimate (+0.102).
+#   Two missing episodes cannot change the reading (at most +0.015 on the mean).
+#   Secondary: reseed - placebo -0.013 [-0.040, 0.013]; home - reseed -0.029 [-0.070, 0.011];
+#   base - placebo -0.013 [-0.040, 0.013], p_exch 0.315 (the C4 base deficit does not recur);
+#   false alarms n 16: success lost home 0.70 vs placebo 0.22. Per task home - placebo: Kettle
+#   +0.054, LoadDishwasher -0.038, Scrub -0.281 (home 0/64 rollouts), StoreLeftovers -0.024.
+#   8 tasks pooled (n 207): home - placebo +0.007 [-0.028, 0.042]; reseed - placebo +0.005;
+#   base - placebo -0.036 [-0.058, -0.013], p_exch 0.021.
+#   AUsameL reproduced 65/136 (C4: 52/71); reported, not gated.
+#   Post hoc (not declared): on alarmed base failures (n 120) home - placebo +0.017
+#   [-0.013, 0.046]; on false alarms (n 16) -0.484 [-0.672, -0.297].
+[s2]
+candidates = ["DeliverStraw", "GetToastedBread", "KettleBoiling", "LoadDishwasher",
+              "PrepareCoffee", "ScrubCuttingBoard", "SetUpCuttingStation", "SteamInMicrowave",
+              "StirVegetables", "StoreLeftoversInBowl"]
+screen_episodes = 10
+screen_min_success = 2
+screen_max_success = 9
+n_tasks = 4
+min_tasks = 3
+episodes_per_task = 100
+placebo_group_size = 4
+r3_methods = ["home", "reseed"]
+r3_group_sizes = { home = 4, reseed = 2 }
+min_effect = 0.05
+equivalence_margin = 0.05
+n_boot = 2000
+max_replay_fail = 0.05
+min_alarmed = 100

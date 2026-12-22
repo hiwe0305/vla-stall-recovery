@@ -1,0 +1,171 @@
+# One entry per run. Keys:
+#   label         name in the tables of the paper
+#   policy        gr00t | pi05 | reki | xr1 (stallrec/policies/spec.py)
+#   checkpoint    directory below checkpoints/
+#   seeds         file in seeds/ (environment and policy seed of every episode)
+#   tasks         tasks of the run; alarm_tasks: extra tasks whose episodes were recorded for
+#                 screening and take part in the fold assignment of the alarm
+#   episodes      episodes per task
+#   episodes_of   reuse the original episodes of that run (same policy, other alarm or step limit)
+#   scenes_of     reuse the scenes of that run (another policy in the same kitchens and layouts)
+#   alarm         gripper | scene
+#   arms          rollouts per stall
+#   extra_steps   continue this many steps past the step limit
+#   items         run only the rollouts listed in items/<file>
+#   main          the comparison planned for the run (Table 3)
+
+[gr00t_full]
+label = "GR00T, full (first run)"
+policy = "gr00t"
+checkpoint = "robocasa365/gr00t_n1-5/foundation_model_learning/target_posttraining/composite_seen/checkpoint-60000"
+seeds = "discovery.json"
+tasks = ["PreSoakPan", "RinseSinkBasin", "StackBowlsCabinet", "WashLettuce"]
+episodes = 50
+alarm = "gripper"
+arms = { continue = 4, requery = 2, home = 2, home_jointpath = 2, last_grip_change = 2, lookback = 2, lift = 2, same_seed = 1 }
+main = ["home", "requery"]
+
+[gr00t_full_heldout]
+label = "GR00T, full, gripper alarm"
+policy = "gr00t"
+checkpoint = "robocasa365/gr00t_n1-5/foundation_model_learning/target_posttraining/composite_seen/checkpoint-60000"
+seeds = "heldout.json"
+tasks = ["KettleBoiling", "LoadDishwasher", "ScrubCuttingBoard", "StoreLeftoversInBowl"]
+alarm_tasks = ["DeliverStraw", "GetToastedBread", "PrepareCoffee", "SetUpCuttingStation", "SteamInMicrowave", "StirVegetables"]
+episodes = 100
+alarm = "gripper"
+arms = { continue = 4, requery = 2, home = 4, same_seed = 1 }
+main = ["home", "continue"]
+
+[gr00t_full_fresh]
+label = "GR00T, full, fresh episodes"
+policy = "gr00t"
+checkpoint = "robocasa365/gr00t_n1-5/foundation_model_learning/target_posttraining/composite_seen/checkpoint-60000"
+seeds = "fresh.json"
+tasks = ["PreSoakPan", "RinseSinkBasin", "StackBowlsCabinet", "WashLettuce"]
+episodes = 115
+alarm = "gripper"
+arms = { continue = 4, requery = 2, home = 4, same_seed = 1 }
+main = ["home", "continue"]
+
+[gr00t_full_fresh_stage_start]   # online return to the pose at the start of the stage, 63 stalls
+label = "GR00T, full, fresh episodes, stage start"
+policy = "gr00t"
+checkpoint = "robocasa365/gr00t_n1-5/foundation_model_learning/target_posttraining/composite_seen/checkpoint-60000"
+seeds = "fresh.json"
+tasks = ["PreSoakPan", "RinseSinkBasin", "StackBowlsCabinet", "WashLettuce"]
+episodes = 115
+episodes_of = "gr00t_full_fresh"
+alarm = "gripper"
+arms = { stage_start = 2 }
+items = "stage_start.txt"
+
+[pi05]
+label = "pi0.5"
+policy = "pi05"
+checkpoint = "pi05_robocasa"
+seeds = "discovery.json"
+scenes_of = "gr00t_full"
+tasks = ["PreSoakPan", "RinseSinkBasin", "StackBowlsCabinet", "WashLettuce"]
+episodes = 50
+alarm = "gripper"
+arms = { continue = 4, requery = 2, home = 4, same_seed = 1 }
+main = ["home", "requery"]
+
+[reki]
+label = "REKI-2B"
+policy = "reki"
+checkpoint = "reki-2b-robocasa365"
+seeds = "discovery.json"
+scenes_of = "gr00t_full"
+tasks = ["PreSoakPan", "RinseSinkBasin", "StackBowlsCabinet", "WashLettuce"]
+episodes = 75
+alarm = "gripper"
+arms = { continue = 4, requery = 2, home = 4, home_reset_memory = 4, same_seed = 1 }
+main = ["home", "requery"]
+
+[xr1]
+label = "XR-1"
+policy = "xr1"
+checkpoint = "xr1-robocasa365"
+seeds = "discovery.json"
+scenes_of = "gr00t_full"
+tasks = ["PreSoakPan", "RinseSinkBasin", "StackBowlsCabinet", "WashLettuce"]
+episodes = 100
+alarm = "gripper"
+arms = { continue = 4, requery = 2, home = 4, same_seed = 1 }
+main = ["home", "requery"]
+
+[gr00t_full_heldout_scene]
+label = "GR00T, full, scene alarm"
+policy = "gr00t"
+checkpoint = "robocasa365/gr00t_n1-5/foundation_model_learning/target_posttraining/composite_seen/checkpoint-60000"
+seeds = "heldout.json"
+tasks = ["KettleBoiling", "LoadDishwasher", "ScrubCuttingBoard", "StoreLeftoversInBowl"]
+episodes = 100
+episodes_of = "gr00t_full_heldout"
+alarm = "scene"
+arms = { continue = 4, requery = 2, home = 4, same_seed = 1 }
+main = ["home", "requery"]
+
+[gr00t_30p]
+label = "GR00T, 30% data"
+policy = "gr00t"
+checkpoint = "robocasa365/gr00t_n1-5/target_fraction/composite_seen_30p"
+seeds = "discovery.json"
+scenes_of = "gr00t_full"
+tasks = ["PreSoakPan", "RinseSinkBasin", "StackBowlsCabinet", "WashLettuce"]
+episodes = 50
+alarm = "gripper"
+arms = { continue = 4, requery = 2, home = 4, same_seed = 1 }
+main = ["home", "requery"]
+
+[gr00t_10p]
+label = "GR00T, 10% data"
+policy = "gr00t"
+checkpoint = "robocasa365/gr00t_n1-5/target_fraction/composite_seen_10p"
+seeds = "discovery.json"
+scenes_of = "gr00t_full"
+tasks = ["PreSoakPan", "RinseSinkBasin", "StackBowlsCabinet", "WashLettuce"]
+episodes = 50
+alarm = "gripper"
+arms = { continue = 4, requery = 2, home = 4, same_seed = 1 }
+main = ["home", "requery"]
+
+[gr00t_10p_fresh]
+label = "GR00T, 10%, fresh episodes"
+policy = "gr00t"
+checkpoint = "robocasa365/gr00t_n1-5/target_fraction/composite_seen_10p"
+seeds = "fresh.json"
+scenes_of = "gr00t_full_fresh"
+tasks = ["PreSoakPan", "RinseSinkBasin", "StackBowlsCabinet", "WashLettuce"]
+episodes = 60
+alarm = "gripper"
+arms = { continue = 4, requery = 2, home = 4, same_seed = 1 }
+main = ["home", "requery"]
+
+[gr00t_30p_extra]
+label = "GR00T, 30% data, 600 extra steps"
+policy = "gr00t"
+checkpoint = "robocasa365/gr00t_n1-5/target_fraction/composite_seen_30p"
+seeds = "discovery.json"
+tasks = ["PreSoakPan", "RinseSinkBasin", "StackBowlsCabinet", "WashLettuce"]
+episodes = 50
+episodes_of = "gr00t_30p"
+alarm = "gripper"
+arms = { continue = 2, requery = 2, home = 4 }
+extra_steps = 600
+items = "extra_time_30p.txt"
+
+[gr00t_10p_extra]
+label = "GR00T, 10% data, 600 extra steps"
+policy = "gr00t"
+checkpoint = "robocasa365/gr00t_n1-5/target_fraction/composite_seen_10p"
+seeds = "discovery.json"
+tasks = ["PreSoakPan", "RinseSinkBasin", "StackBowlsCabinet", "WashLettuce"]
+episodes = 50
+episodes_of = "gr00t_10p"
+alarm = "gripper"
+arms = { continue = 2, requery = 2, home = 4 }
+extra_steps = 600
+items = "extra_time_10p.txt"

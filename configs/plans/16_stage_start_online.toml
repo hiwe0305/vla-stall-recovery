@@ -1,0 +1,64 @@
+# BC-REP: does R2's arm Bc (controller return to the configuration at the last stage completion)
+# beat re-sampling on fresh episodes? Declared 2026-12-14, before any rollout of this arm.
+#
+# Why: every GR00T result that favours a stage-level return (R2 Bc - C +0.068 [+0.011, +0.131];
+# A - B +0.117) comes from the C4 discovery run (data/c4), and on the alarms after a completed stage
+# home - reseed is +0.106 there but -0.060 [-0.119, 0.000] in the replication run data/c4_rep.
+# This arm asks whether the stage-level target survives where home did not.
+#
+# Design. Run directory data/c4_rep (460 base episodes, same trigger, same cross-fitted alarms and
+# live replay as its home / reseed / placebo arms; C4_S2=1 C4_S2_GATES=<this file>
+# C4_OBS_PHASE=live). New R3 method "stage" (r3.stage_time; c4_rollouts.run_online): at each
+# recovery drive_to the configuration stored at the last stage completion so far (exact step from
+# the base checkpoints, or the step a stage completed online); k_max 2 as for home. Items: the 63
+# alarmed episodes with at least one completed stage at the alarm (uplift.build stage_at > 0),
+# listed in configs/bcrep_items.txt, G = 2, policy seeds policy_seed(task, episode, 100 + j), the
+# same seeds as home j = 0, 1 and reseed j = 0, 1. 126 branch items, about 4.8-5.7 CU on one L4.
+#
+# PRIMARY, D = stage - reseed (episode means, paired, stratified bootstrap by task, CI90, 20000
+# draws, seed 0), on the 63 episodes:
+#   HELPS       D >= min_effect and CI90 lower bound > 0
+#   NO BENEFIT  CI90 upper bound < min_effect
+#   INCONCLUSIVE otherwise
+# Reported with it (descriptive): stage - home, stage - placebo (AUfreshL), per task, arrival
+# (pos_err_m <= 0.02 and arm_q_err <= 0.2 at the first recovery), objects moved during the return,
+# and whether the CI90 contains the discovery estimate R2 Bc - C (+0.068).
+# Sanity (else no verdict): replay failures <= max_replay_fail; error records rerun once.
+# Planning: home - reseed on these 63 episodes has SD 0.304, SE 0.038, so the CI90 half-width is
+# about 0.063. HELPS needs an estimate >= about +0.063: a true +0.068 passes about 55% of the time.
+# NO BENEFIT needs an estimate below about -0.013. Expect INCONCLUSIVE often; G is not raised.
+# Comparison records missing (EGL quarantine, data/egl_quarantine_manifest.json): RinseSinkBasin
+# 011_R3reseed_0, 039_R3home_1, 070_R3reseed_0; their episodes use the draws that exist.
+# Checked 2026-12-14: for all 126 items, start, D and policy seed equal those of the home / reseed
+# records with the same j (249 records compared, 0 mismatches).
+# After the run: EGL scan of the new videos (scripts/egl_scan.py) before any analysis.
+
+[s2]  # read by c4_rollouts.py under C4_S2=1 C4_S2_GATES=projects/self_forecast_rl/16_stage_start_online.toml
+episodes_per_task = 115
+placebo_group_size = 4
+r3_methods = ["stage"]
+r3_group_sizes = { stage = 2 }
+min_effect = 0.05
+max_replay_fail = 0.05
+n_boot = 20000
+
+[bcrep]
+items = "projects/self_forecast_rl/configs/bcrep_items.txt"
+discovery_estimate = 0.068
+expected_items = 126
+
+# 2026-12-15 02:02. Run done (VM bcrep, one L4, 00:01-02:02; job ~2 h incl. pull). 126/126 records,
+# replay_ok 126, errors 0, excluded 0. EGL scan of the 118 videos (8 items have none: the return
+# used the whole horizon, or PreSoakPan 024 won during the return): 2 flagged, PreSoakPan
+# 053_R3stage_1 (97% bad frames) and StackBowlsCabinet 106_R3stage_0 (32%), both failures; dropping
+# them changes no estimate below (records left in place).
+# PRIMARY stage - reseed on 63 episodes: -0.024, CI90 [-0.087, +0.040] -> NO BENEFIT (upper < 0.05).
+# The CI90 excludes the discovery estimate R2 Bc - C (+0.068).
+# Descriptive: means stage 0.190, reseed 0.214, home 0.155, placebo 0.198; stage - home +0.036
+# [-0.016, +0.091]; stage - placebo -0.008 [-0.063, +0.052]. Per task (n; stage / reseed / home /
+# placebo): PreSoakPan 15: 0.267/0.200/0.300/0.167; RinseSinkBasin 26: 0.154/0.173/0.067/0.163;
+# StackBowlsCabinet 10: 0.300/0.350/0.250/0.275; WashLettuce 12: 0.083/0.208/0.083/0.250.
+# First return: arrival (2 cm, 0.2 rad) 0.51 vs home 0.62; median 171 steps vs home 137; the target
+# lies a median 568 steps before the alarm. On the 14 base-success episodes stage 0.536 vs reseed
+# 0.679 (false-alarm cost); on base failures 0.092 vs 0.082. Objects moved during the return: not
+# recorded by run_online (only R2's run_branch logs objects_qpos_change).

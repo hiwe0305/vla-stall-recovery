@@ -1,0 +1,86 @@
+# R2: where to return a stalled frozen VLA (RQ2 of the re-entry study).
+# Declared 2026-11-30, before any R2 rollout, after R1 (offline, outputs/self_forecast_rl/anchors):
+#   - observable progress events (gripper command changes, policy pauses) mark stage boundaries
+#     only for grasp skills (place 95%, manipulate 96% within 50 steps); for interact / rinse /
+#     wash they are no better than random events, and 59 of the 77 branchable failures are there.
+#   - a training-free trigger (no gripper event for more than the 95th percentile of the longest
+#     event-free stretch in successful episodes, cross-fitted) fires on 81% of failures, on 6.6%
+#     of successes before their success, median 88 steps after C4's privileged stall time.
+#   So the privileged stage start (C4 arm B) is not observable; R2 asks whether an observable
+#   target does as well.
+#
+# Design: the failed C4 base episodes branched by B and C (t_d <= H - 100), branched at the same
+# t_d with the same policy seeds (common random numbers). Arms (self_forecast_rl.r2):
+#   H home (episode's first robot configuration), L lookback (robot configuration at t_d - 150,
+#   Backtrack's largest retreat), G last gripper event before t_d, Z +z lift (GTI: 8 steps of
+#   +0.5 normalized z, 4 still). Targets are stored checkpoints (multiples of 10 steps).
+#   Reused from C4: A (oracle stage retry), B (stage start), C (continue).
+# p_X per failed episode = wins / G; paired differences, bootstrap over episodes within task.
+#
+# Reading (no single pass/fail; it picks the method):
+#   - an observable target X "replaces the stage start" if the 90% CI lower bound of
+#     p_X - p_B >= -equivalence_margin.
+#   - "the target matters" if the best observable target beats Z: mean >= min_gain and CI lower > 0.
+#   both -> method = trigger + return to X (RQ3); matters only -> stage-boundary detection is
+#   needed (harder method); neither -> analysis paper (RQ1 + RQ2), no method.
+#
+# Change log
+# 2026-11-30, 03:30, before any R2 result was looked at (8 R2 workers had run a few minutes when
+#   an out-of-memory kill stopped the VM's jobs): arms Hc / Bc added, the H and B targets reached
+#   through the robot's controllers (drive_to: base, then lift-move-descend of the end effector in
+#   the base frame, nullspace posture at the target joints), counted in the step budget. Smoke on
+#   PreSoakPan: end effector within 6 mm / 0.015 rad, arm joints within 0.04 rad, base within
+#   1 cm, 120-130 steps, no penetration, objects unmoved. Reported: p_Hc - p_H and p_Bc - p_B
+#   (realizability), not gated.
+# 2026-11-30, 16:30, after R2 (all 1200 items) and before any return-v2 rollout: the Cartesian
+#   controller return (drive_to) fails to reach its target in 138 of 300 Hc/Bc items (end
+#   effector > 2 cm or arm joints > 0.2 rad off; mostly the full arm budget spent 0.3-0.6 m
+#   away); when it reaches, p_Hc = 0.23 (teleported H 0.25), when not 0.12 (~ continue).
+#   Return v2 (scripts/c4_rollouts.py drive_path): the arm tracks joint waypoints (end-effector
+#   goal = their forward kinematics, nullspace posture = their joints), mode j = straight joint
+#   line after a lift, mode r = the robot's own stored path reversed. Choice between c / j / r
+#   on a dev set of Hc returns (r2.dev_cases: per task 4 not-reached + 2 reached, no policy,
+#   smoke-path), by the share reached, then steps; never on task success. The chosen mode is
+#   rerun as arm H<mode> (G = 2, same items and seeds as Hc) and as R3 method home_<mode>.
+#   Reported against Hc and H (realizability); the R2 decision above is unchanged.
+# 2026-11-30, 22:25, dev check done (smoke-path, 24 fixed Hc returns, no policy; reached = end
+#   effector <= 2 cm and arm joints <= 0.2 rad): c 8/24 (exactly the 8 that reached in R2), j 17/24
+#   (all 8 of those + 9 of the 16 that failed), r 8/24; median steps c 206, j 245, r 366; no
+#   penetration > 1 cm. Chosen: j (share reached). Arm Hj added (G = 2, same items and seeds as Hc).
+# 2026-12-03, 02:00, controller returns (drive_to, drive_path) and the lift now stop at the
+#   episode's horizon; before, a return that started near the horizon ran on past it. Stored
+#   records that ended past the horizon: GR00T R2 12 of 1328, R3 50 of 852; pi0.5 R2 4 of 524,
+#   R3 2 of 67 (run in progress, old code). None of them is a success after the horizon, so no
+#   stored outcome changes; only end_step and return.steps of such records would.
+[r2]
+arms = ["H", "L", "G", "Z", "Hc", "Bc", "Hj"]
+group_size = { H = 4, L = 4, G = 2, Z = 2, Hc = 2, Bc = 2, Hj = 2 }
+lookback = 150
+stall_factor = 1.5          # = C4 (same t_d)
+stall_min_steps = 100
+lift_steps = 8
+lift_z = 0.5
+settle_steps = 4
+max_penetration = 0.01      # = C4: a target pose that penetrates the scene excludes the item
+equivalence_margin = 0.10
+min_gain = 0.10
+n_boot = 2000
+# controller return (scripts/c4_rollouts.py drive_to; arms Hc / Bc once smoke-tested)
+base_steps = 80             # base phase budget (env steps)
+base_tol_m = 0.01
+yaw_tol = 0.02
+base_gain = 20.0            # base command = gain x error (current base frame), magnitude clipped
+base_vmin = 0.25            # to [vmin, vmax] (below ~0.2 the base does not move)
+base_vmax = 0.6
+yaw_vmax = 0.6
+retreat_z = 0.08            # lift before moving above the target, then descend
+arm_steps = 150             # three waypoints, a third each
+pos_tol_m = 0.01
+rot_tol = 0.05
+max_delta = 0.5             # fraction of the OSC full-scale step (0.05 m, 0.5 rad)
+posture_steps = 60          # zero actions with the nullspace posture at the target arm joints
+# return v2 (drive_path)
+path_dq = 0.15              # max joint change between waypoints (rad)
+wp_steps = 8                # steps per intermediate waypoint at most
+wp_tol_m = 0.03             # intermediate waypoint passed within this (end effector)
+path_steps = 300            # arm-phase budget (waypoints)

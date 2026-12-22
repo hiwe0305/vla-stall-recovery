@@ -1,0 +1,76 @@
+# CPR: replication of G10 on fresh episodes (journal version). Declared 2026-12-10 22:05, after the
+# G10 result (13_less_data.toml: tau_return +0.068 [+0.024, +0.114] BENEFICIAL, one of seven primary
+# readings, one-sided p 0.005-0.008 post hoc) and before any CPR rollout. The authors asked to run
+# whatever further runs are needed.
+#
+# Policy: G10 exactly as 13_less_data.toml (GR00T N1.5 target_fraction/composite_seen_10p,
+#   C4_GR00T_CKPT / GROOT_DIR), same runtime, trigger, arms and seeds rule.
+# Episodes: the GR00T replication's (07_fresh_episodes.toml part R): seeds of s3_seeds.json and scenes of
+#   data/c4_rep (C4_SEEDS=projects/self_forecast_rl/configs/s3_seeds.json, C4_META_FROM=
+#   data/c4_rep), so no environment seed is shared with G10's discovery-task episodes and CPR is
+#   paired episode by episode with GR00T's replication. Episodes 0-59 per task of the four
+#   discovery tasks (240). G10's alarm rate (92 of 200) projects ~110 alarmed.
+#   Extension, fixed now: below min_alarmed alarmed episodes at 60 per task, the base goes to 80,
+#   then to 115 per task (s3_seeds.json has 115); the alarms are recomputed on the whole base
+#   before any arm; still below, the arms run and the primary is labelled "underpowered".
+# Runs: base on two L4 VMs split by task (PreSoakPan + RinseSinkBasin, StackBowlsCabinet +
+#   WashLettuce), the alarms counted on all four tasks locally, then the arms in two shards
+#   (SHARD 0/2, 1/2) on the same VMs with the whole base pushed to both.
+# Arms: as G10 (placebo AUfreshL G 4, AUsameL, home G 4, reseed G 2, live replay, seeds
+#   policy_seed(task, episode, 100 + j), at most two recoveries).
+# Estimands (p5s.analyze with this file's [s2] / [budget]):
+#   PRIMARY tau_return = home - reseed, read as the GR00T replication (07_fresh_episodes.toml):
+#     REPLICATES if >= min_effect with the 90% CI lower bound > 0; DOES NOT REPLICATE if the upper
+#     bound < min_effect; else INCONCLUSIVE. Reported with whether the CI excludes G10's +0.068,
+#     and the symmetric reading (p5s.reading).
+#   Secondary: tau_reroll, tau_total, base - placebo; B1-B3; dead / live / false-alarm split; per
+#     task (descriptive); G10 and CPR pooled (n ~200, declared now, stratified by run and task).
+#   Sanity: replay failures <= max_replay_fail; >= min_alarmed alarmed episodes with every arm.
+# Cost: ~240 base episodes + ~1,200 branch items on two L4 VMs, ~55-65 CU.
+#
+# Change log
+# 2026-12-10 22:55: launch slip, not a design change: the base jobs were started without
+#   EPISODES=60 (c4_parallel.sh default 50). g10rb finished StackBowlsCabinet + WashLettuce 0-49
+#   (100 records); episodes 50-59 are added on the same VM (EPISODES=60, resume) before any alarm
+#   count; PreSoakPan + RinseSinkBasin (g10ra) get the same top-up after their 0-49.
+# 2026-12-11 00:46: base done, 240 episodes (60 per task; g10ra's GPU failed after 15 episodes
+#   (policy server hang, EGL framebuffer error), PreSoakPan + RinseSinkBasin finished on a new VM
+#   g10rc from those 15, resume). Base successes 88/240 (PreSoakPan 14, RinseSinkBasin 14,
+#   StackBowlsCabinet 40, WashLettuce 20). Alarmed 130 >= min_alarmed 100 (47 / 38 / 21 / 24;
+#   10 on base successes): no extension. Arms: SHARD 0/2 on g10rc now, SHARD 1/2 on g10rb after
+#   its HX-G10 job (15_extra_time.toml).
+# 2026-12-11 17:25: CPR result (p5s.analyze with this file; 130 alarmed, 1430 branch items,
+#   replay failures 1 (0.0007); arms on g10rc/g10rd (shard 0/2, resumed after an expired Colab
+#   login reclaimed g10rc) and g10re (shard 1/2)).
+#   PRIMARY tau_return = home - reseed +0.108, CI90 [+0.062, +0.156], CI95 [+0.052, +0.163]:
+#     REPLICATES (>= min_effect 0.05, lower bound > 0); symmetric reading BENEFICIAL. The CI does
+#     not exclude G10's +0.068.
+#   Secondary: tau_reroll -0.002 [-0.023, +0.019] EQUIVALENT; tau_total +0.106 [+0.065, +0.152];
+#     base - placebo -0.037 [-0.063, -0.010]. Rates base 0.077, placebo 0.113, home 0.219, reseed
+#     0.112. Per task (home / reseed / placebo): PreSoakPan 0.319 / 0.043 / 0.064 (n 47),
+#     RinseSinkBasin 0.099 / 0.079 / 0.099 (38), StackBowlsCabinet 0.286 / 0.262 / 0.238 (21),
+#     WashLettuce 0.156 / 0.167 / 0.125 (24). False alarms 10: loss home 0.40, placebo 0.225.
+#   B1: budget cost +0.006 [0, +0.012]; home - matched placebo +0.112 [+0.067, +0.154].
+#   B2: gate - random within task +0.020 [+0.003, +0.036] SELECTS (admission 0.69); B3 slope
+#     +0.059 [-0.006, +0.127].
+#   Pooled G10 + CPR (declared; stratified by run x task, n 222): tau_return +0.091, CI90 [+0.059,
+#     +0.124], CI95 [+0.052, +0.130].
+
+[s2]  # read by c4_rollouts.py under C4_S2=1 C4_S2_GATES=projects/self_forecast_rl/14_less_data_fresh.toml
+episodes_per_task = 60
+placebo_group_size = 4
+r3_methods = ["home", "reseed"]
+r3_group_sizes = { home = 4, reseed = 2 }
+equivalence_margin = 0.05
+min_effect = 0.05
+n_boot = 2000
+max_replay_fail = 0.05
+min_alarmed = 100
+
+[budget]
+cost_steps = 172
+tau = 1.0
+ratio_cap = 3.0
+
+[cpr]
+g10_estimate = 0.068

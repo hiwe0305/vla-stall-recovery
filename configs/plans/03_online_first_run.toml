@@ -1,0 +1,37 @@
+# R3: the full training-free method online (RQ3). Declared 2026-11-30,
+# before any R3 rollout and before the R2 results. R2 only names which return method is "the
+# method" in the paper; all methods below are run and reported.
+#
+# Trigger: no gripper command change for more than D steps; D = trigger_quantile of the longest
+# event-free stretch in successful base episodes of the task, cross-fitted by episode (R1: q 0.95
+# -> 81% of failures, 6.6% of successes before their success). Each base episode with an alarm is
+# replayed to it, recovered, and continued with the online trigger (k_max recoveries in all);
+# episodes without an alarm keep their base outcome (paired, exact).
+# Methods (all through the controllers, in the step budget): reseed, lift (GTI-style), lookback
+# (Backtrack-style, 150 steps), grip (last gripper change), home.
+#
+# Per method: success rate over all 200 base episodes (SR_m), paired difference to the base run
+# (SR_m - SR_base) and to reseed, bootstrap over episodes within task (90% CI); recovered share of
+# the C4 oracle headroom = (SR_m - SR_base) / H_A; false-alarm cost = success lost on successful
+# episodes that were interrupted.
+#
+# Reading:
+#   METHOD WORKS: best return method beats reseed by >= min_gain with CI lower > 0, and loses
+#     < max_false_alarm_loss on the interrupted successful episodes.
+#   ELSE: report as analysis (where-to-return shows in R2 only with oracle timing).
+#
+# Change log
+# 2026-11-30, 22:25, with 202 of the 710 declared items done and none analysed: method home_j added
+#   (return v2, joint-path controller return; 02_return_targets.toml change log). Dev check (smoke-path, 24
+#   Hc returns, no policy): reached c 8/24, j 17/24, r 8/24 -> j. The declared decision (return
+#   methods lookback / grip / home through drive_to) is unchanged and reported first; a second
+#   decision with home_j among the return methods is reported next to it, labelled as added.
+[r3]
+methods = ["reseed", "lift", "lookback", "grip", "home", "home_j"]
+group_size = 2
+trigger_quantile = 0.95
+k_max = 2
+lookback = 150
+min_gain = 0.05
+max_false_alarm_loss = 0.05
+n_boot = 2000

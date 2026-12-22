@@ -1,0 +1,206 @@
+# Placebo audit of the R3 comparison (src/self_forecast_rl/audit.py). Declared 2026-12-03, before
+# any audit rollout; GR00T N1.5, data/c4, the 71 base episodes with an R3 alarm.
+#
+# Why. R3 reads every recovery against the stored base run. The policy draws fresh noise at every
+# call and the trigger reads only the past, so the base run's continuation after its alarm should
+# be exchangeable with a "reseed" rollout (nothing done, new seed). It is not: 8 of 71 base
+# episodes succeed after their alarm, 33 of 142 reseed rollouts do (base exchangeable with the two
+# reseed rollouts: one-sided p = 0.0014; found 2026-12-02, after the R3 analysis). So "+4.3 points
+# from reseed", and every other "vs base" number of R3, is one of:
+#   (i)   a low draw of the single base run per episode;
+#   (ii)  an effect of what the reseed arm does besides new noise: it re-queries the policy at
+#         the alarm, cutting the executing 16-action chunk, and again at a second alarm (the
+#         second re-query changes nothing else: same seed, the call counter goes on);
+#   (iii) a difference between a replayed state and the live run (the policy's first observation
+#         after a replay is rendered anew).
+# Seen in the existing data before this declaration (exploratory): successes before the second
+# alarm, base 7/71, reseed 19/142; after it, base 1/44 runs that reach it, reseed 14/84.
+#
+# Arms, on every alarmed base episode, from b = the base run's first policy call at or after the
+# alarm (b = the next multiple of `chunk`; the stored actions are replayed up to b):
+#   AUsame   the base run's own policy seed and call index, 1 rollout. The actions are compared
+#            with the stored ones step by step. Equal (max abs difference <= repro_tol) over
+#            check_steps steps: the stored outcome is taken and the rollout stops (saves compute).
+#            Not equal: the rollout runs to the horizon and is reported.
+#   AUfresh  a fresh policy seed (seeds 100 + j, as R3), group_size rollouts, to the horizon. No
+#            trigger, no recovery, no early re-query: the untreated continuation.
+# Reference arm, already run: R3 reseed (2 rollouts per episode).
+# Hardware as the R3 runs: Colab L4, 8 env workers on one policy server.
+#
+# Reported: success rate over the alarmed episodes (per-episode mean) of base, AUfresh, reseed;
+# paired differences, bootstrap over episodes within task (90% CI); for each arm, successes before
+# and after its second alarm (AUfresh and base: the step at which the trigger would fire again);
+# the AUsame check (reproduced episodes, size of the first-chunk difference).
+#
+# Readings (declared):
+#   PIPELINE. AUsame reproduces >= min_reproduced of the episodes: the base run is a valid
+#     untreated continuation, (iii) is out. Otherwise, median first-chunk difference <= repro_tol:
+#     float-level divergence between runs (hardware / library versions), reported, no consequence
+#     for the comparisons; larger: the replayed state does not give the policy the live run's
+#     observation, every branch-vs-base number is invalid and this is fixed before anything else.
+#   RE-QUERY ACTIVE: reseed - AUfresh >= min_requery_effect with CI lower bound > 0. The gain
+#     attributed to re-sampling comes from re-querying the stalled policy, not from new noise.
+#     Recoveries are then read against AUfresh; reseed is the in-place active control.
+#   BASE DRAW LOW: AUfresh - base has CI lower bound > 0 and |reseed - AUfresh| <
+#     min_requery_effect. The single base run under-represents the untreated continuation; every
+#     R3 number is re-based on AUfresh and "vs base" numbers are dropped.
+#   UNRESOLVED otherwise: both differences are reported with their CIs; recoveries are read
+#     against AUfresh; no claim about the mechanism.
+# Power: 71 episodes, 4 vs 2 rollouts; SE of reseed - AUfresh ~0.04, so the 0.12 gap between
+# reseed and base is ~3 SE.
+# Not decided here: which return method is best (R2 / R3 gates unchanged).
+[audit]
+chunk = 16
+group_size = 4
+check_steps = 320
+repro_tol = 1e-3
+min_reproduced = 0.95
+min_requery_effect = 0.06
+n_boot = 2000
+
+# Change log
+# 2026-12-03, 06:00, AUsameP added while the audit runs (56 of 355 records in; the declared arms,
+#   their code path and the readings above are unchanged and keep running).
+#   Seen in the first 16 AUsame records: the first chunk after the replay equals the stored one
+#   exactly in 15 (max difference 0.0), and no episode reproduces over the check window: the
+#   first action over repro_tol comes 16-17 steps after b, in the second chunk, in every one.
+#   So the replayed state gives the policy the live run's observation at b, and a different one
+#   from the next call on.
+#   Candidate cause, from the robosuite source (observables.py, base.py at the pinned commit) and
+#   a simulation of its sampling clock: every observable has a clock that decides at which
+#   physics step of a control step (25 x 2 ms) it is sampled. Episode.cameras(True) and
+#   Episode.refresh_obs() call _get_observations(force_update=True), which samples the current
+#   state and also advances every clock by one physics step. From then on the proprioceptive
+#   observables are sampled at physics step 24 of 25 (the images still at 25): the policy's
+#   robot state is 2 ms older than in a run without the refresh. A later refresh (after a
+#   controller return, after arm B's joint reset) moves images and state one more step. The base
+#   runs have no refresh; every branch rollout (C4, R2, R3, this audit) has at least one. At b
+#   itself the forced sample is the current state, as in the live run: hence the exact first
+#   chunk.
+#   Check: AUsameP = the AUsame items (same seed, call index, check window, tolerance) with the
+#   clocks put back after each refresh (c4_rollouts.py Episode._fresh_obs, C4_OBS_PHASE=keep;
+#   records carry obs_phase). 71 rollouts, stopped after check_steps when reproduced; on the
+#   audit's VM beside the running job (second policy server), < 1 CU.
+#   Reading (declared): AUsameP reproduces >= min_reproduced of the episodes -> the replay / live
+#   difference is this clock shift and nothing else; the PIPELINE reading of AUsame is then
+#   "observation phase" (not hardware float noise): base and branch rollouts differ by a 2 ms
+#   (per refresh) older robot state, whose effect on success is part of AUfresh - base and is
+#   not separated from the base draw by this audit. Otherwise the cause is not (only) the clock
+#   and the PIPELINE reading stays as declared.
+#   Not changed here: the default of C4_OBS_PHASE (every stored branch has the shift, so
+#   comparisons between branch arms and against AUfresh stay like for like).
+# 2026-12-03, 06:15, AUsameP does not run beside the audit job. Started that way at 06:04 (second
+#   policy server, 3 workers): the L4's memory filled (22.5 of 23 GB) and MuJoCo could not
+#   allocate its offscreen buffer ("Offscreen framebuffer is not complete") in 11 items of the
+#   audit job (RinseSinkBasin episodes 8 and 31, all arms; StackBowlsCabinet 15, AUsame) and in
+#   the 9 AUsameP items started. No rollout ran in any of them (the error is raised when the
+#   env is built); their error records were removed on the VM at 06:08 so that the running
+#   shards run them again, and the second job was stopped (06:09). AUsameP now runs after the
+#   audit job on the same VM, alone (8 workers), preceded by a pass over any audit item still
+#   missing. Declared arms, seeds and readings unchanged.
+# 2026-12-03, 08:37, RESULT (L4, 8 workers, 05:31 -> 08:04; AUsameP 08:07 -> 08:33; ~9 CU with the
+#   failed start; 355 declared records + 71 AUsameP, 0 errors, 0 replay failures, 426 videos).
+#   Success over the 71 alarmed episodes: base 0.113 (8/71), AUfresh 0.180 (284 rollouts), reseed
+#   0.232 (142). AUfresh - base +0.067 [0.025, 0.116]; reseed - AUfresh +0.053 [0.011, 0.095];
+#   reseed - base +0.120 [0.063, 0.183]. Base exchangeable with AUfresh: one-sided p = 0.025.
+#   Declared readings: EFFECT = "base draw low" (AUfresh - base CI above 0, |reseed - AUfresh| <
+#   0.06); by a small margin: reseed - AUfresh is 0.053 against the 0.06 threshold and its CI
+#   excludes 0. PIPELINE = "float-level divergence" (AUsame reproduces 0/71, median first-chunk
+#   difference 0.0; AUsameP reproduces 52/71 = 0.73 < 0.95, so the declared label is not changed
+#   to "observation phase").
+#   What the declared labels do not say:
+#   - The PIPELINE label names hardware float noise; that is not what was found. With the
+#     sampling clocks kept, 52 of the 58 episodes whose first chunk is exact reproduce the base
+#     run over the whole 320-step window (0 of 58 without): the divergence from the second chunk
+#     on is the clock shift. 13 episodes differ from the first action at b, by the same amount
+#     in AUsame and AUsameP (0.01 to 0.95): a deterministic difference between the live run's
+#     policy input at b and the replayed one, cause not found (no relation to the robot's or the
+#     objects' speed at b, to the checkpoint grid, to task or episode index). 6 more diverge
+#     32-160 steps after b, at a chunk boundary, cause not found.
+#   - "Base draw low" assumes the base run and AUfresh differ by the seed only. They also differ
+#     by the clock shift: AUsame (the base seed, shifted clock) scores 0.183 (13/71; against the
+#     base run 6 episodes gained, 1 lost), AUfresh 0.180, AUsameP 0.113 (it reproduces the base
+#     outcome in 69/71). This audit does not separate a low draw of the base run from a higher
+#     success of the shifted pipeline on stalled episodes. The check that does: AUfresh with the
+#     clocks kept (284 rollouts, ~6 CU), not run, not declared.
+#   - Successes before / after the second alarm, per rollout: before, base 7/71, AUfresh 36/284,
+#     reseed 19/142 (0.10 / 0.13 / 0.13); after, among those that reach it, base 1/44, AUfresh
+#     15/165, reseed 14/84 (0.02 / 0.09 / 0.17). Cutting the chunk at the first alarm adds
+#     nothing over the placebo; what reseed has over it comes after its second re-query.
+#   R3 methods against the placebo (same episodes, all with the shifted clock, like for like):
+#   home +0.116 [0.049, 0.183], home_j +0.074 [0.014, 0.130], grip +0.067 [0.011, 0.127],
+#   lookback +0.039 [-0.011, 0.092], lift -0.025 [-0.077, 0.025]. Against reseed: home +0.063
+#   [-0.014, 0.141], lift -0.077 [-0.134, -0.021], the others within +-0.02. Over the 200
+#   episodes home is +4.1 points over the placebo, not +6.5 over the base run.
+#   Consequence, as declared: every R3 number is re-based on AUfresh; "vs base" numbers are
+#   dropped. C4 and R2 compare branch arms with each other (all shifted) and are not affected;
+#   their on-track controls and any "vs base SR" statement are.
+# 2026-12-03, 12:50, LIVE REPLAY CHECK, declared before it runs . Two open points of the result above: (a) "base draw low" against "the
+#   shifted pipeline itself raises success on stalled episodes"; (b) the 13 episodes whose
+#   first action at b differs from the stored one, identically in AUsame and AUsameP.
+#   Candidate cause of (b), from the RoboCasa source (kitchen.py _post_action -> update_state,
+#   fixtures/sink.py update_state, at the pinned commit): after the physics substeps of a step,
+#   RoboCasa updates fixture visuals (the sink's water site: size and alpha from the handle
+#   state). In the live run the cameras are sampled at the last physics substep, before that
+#   update; the forced refresh after a replay renders after it. The two images differ when the
+#   update changed something in the step before b.
+#   New replay (c4_rollouts.py, C4_OBS_PHASE=live): replay to b - 1 with the cameras off, turn
+#   them back on with the sampling clocks of the observables that ran throughout, step action
+#   b - 1 rendered, no forced refresh. Nothing touches the clocks; the policy's input at b is
+#   taken exactly as in the live run.
+#   Runs, on the audit's 71 episodes, one L4 VM, 8 workers, nothing beside it (~8 CU):
+#   1. obs-diag (descriptive, no rollout): for the 13 first-call episodes, the 6 late divergers
+#      (PreSoakPan 3, RinseSinkBasin 20 / 29 / 33 / 41, StackBowlsCabinet 13) and 4 reproduced
+#      ones (PreSoakPan 8, RinseSinkBasin 2, StackBowlsCabinet 3, WashLettuce 11): policy input
+#      at b live vs refreshed per key, model arrays changed by step b - 1, first chunk on each
+#      input against the stored actions, each asked twice (repeatability).
+#   2. AUsameL = AUsame with the live replay (early stop as declared). Setup check: the job stops
+#      before step 3 unless >= 95% of the 71 records exist without error and >= half reproduce.
+#   3. AUfreshL = AUfresh with the live replay, the SAME seeds (100 + j), 284 rollouts: paired
+#      with AUfresh rollout by rollout, the two differ only by the pipeline.
+#   Readings (declared):
+#     PIPELINE-L: AUsameL reproduces >= min_reproduced -> the live replay is exact and the base
+#       run is the untreated continuation of this pipeline. Below: counts reported, and the
+#       readings below are read with that caveat.
+#     SHIFT INERT (base draw low confirmed): AUfreshL - base CI lower bound > 0 and
+#       |AUfresh - AUfreshL| < min_requery_effect. The re-basing on AUfresh stands.
+#     SHIFT ACTIVE: AUfresh - AUfreshL >= min_requery_effect with CI lower bound > 0. The
+#       observation-phase shift of the stored branches raised success on stalled episodes by
+#       itself: reported as a finding (a perturbation of the policy's input unsticks a stalled
+#       policy); the untreated continuation is AUfreshL; recovery claims are limited to the
+#       like-for-like contrasts against AUfresh (every stored branch has the shift).
+#     UNRESOLVED otherwise: both differences reported with CIs, no mechanism claim.
+#   Declared here too: if PIPELINE-L holds, C4_OBS_PHASE=live becomes the default of every new
+#   run (step 2 of the plan included).
+# 2026-12-03, 16:25, LIVE REPLAY CHECK RESULT (L4, 8 workers, 13:43 -> 16:23, ~8 CU incl. setup and
+#   ~25 min idle while colab-cli auth had expired; obs-diag 23/23, AUsameL 71/71, AUfreshL 284/284
+#   records, 0 errors, 0 replay failures, every record obs_phase "live"; videos pulled).
+#   1. obs-diag: step b - 1 changes no model array (site / geom / material / light) in any of the
+#      23 cases. The live input equals the refreshed input in 20 of 23 (bit for bit) and differs
+#      by 1-2 pixel levels in 1-102 pixels in 3 (RinseSinkBasin 23, StackBowlsCabinet 37 / 46).
+#      Every chunk is repeatable (twice the same). In the 13 first-call cases the chunk differs
+#      from the stored one by the same amount live and refreshed (except the 3 above, within
+#      0.02). The candidate cause (RoboCasa's fixture update after the substeps) is REFUTED:
+#      the first-call mismatches do not come from when the cameras are sampled. Their cause is
+#      upstream of the camera path (state the replay does not restore, or the policy server's
+#      numerics in the base run); open.
+#   2. AUsameL: 52/71 reproduced (same as AUsameP), 57 first chunks exact, outcome equal to base
+#      68/71, success 0.099. PIPELINE-L does NOT hold (52 < 0.95 x 71): counts reported, the
+#      readings below carry that caveat, C4_OBS_PHASE=live does not become the default by the
+#      declared rule.
+#   3. AUfreshL (same seeds as AUfresh) over the 71 episodes: rate 0.194 (AUfresh 0.180, base
+#      0.113, reseed 0.232). AUfreshL - base +0.081 [0.042, 0.120]; AUfresh - AUfreshL -0.014
+#      [-0.049, 0.021]; reseed - AUfreshL +0.039 [-0.011, 0.092]; base exchangeable with AUfreshL
+#      p = 0.015. Declared reading: SHIFT INERT. The observation-phase shift of the stored branches
+#      does not change success (the difference lies inside +-0.05); base draw low is confirmed and
+#      the re-basing of R3 on the placebo stands.
+#   Methods against AUfreshL: home +0.102 [0.039, 0.165], home_j +0.060 [0.014, 0.106], grip +0.053
+#   [-0.007, 0.116], lookback +0.025 [-0.025, 0.077], lift -0.039 [-0.085, 0.011]. Like-for-like
+#   (same pipeline as the stored branches): reseed - AUfresh +0.053 [0.011, 0.095].
+#   Post hoc (not declared): on the 52 episodes whose replay is verified exact (AUsameL reproduces
+#   the stored actions over the check window), base 0.096, AUfreshL 0.192, AUfresh 0.197, reseed
+#   0.231; AUfreshL - base +0.096 [0.048, 0.144] (episode bootstrap). On the 19 others: base 0.158,
+#   AUfreshL 0.197. The low base draw is not a replay artifact: from the same verified state and
+#   the same pipeline, only the noise seed differs. No horizon or budget difference (no arm
+#   succeeds past the base horizon). Per-call seeds are crc32-hashed (no shared noise across calls),
+#   so no mechanism is known; chance at p ~ 0.015-0.025 is not excluded. Reported as is.

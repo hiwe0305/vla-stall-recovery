@@ -1,0 +1,115 @@
+# CP: the recovery audit along a competence axis of one policy (journal version, priority 3 C;
+# chosen 2026-12-10).
+# Declared 2026-12-10 11:00, before any CP rollout.
+#
+# Policies: two official GR00T N1.5 checkpoints of robocasa/robocasa365_checkpoints with the same
+# architecture, config and modality metadata as the main one (checked: config.json equal, the
+# metadata's state and action keys equal), pretrained on the RoboCasa pretraining corpus and then
+# post-trained on the composite_seen target tasks with a fraction of the target demos:
+#   G10: gr00t_n1-5/target_fraction/composite_seen_10p (50 of 500 demos per task, 60k steps)
+#   G30: gr00t_n1-5/target_fraction/composite_seen_30p (150 of 500)
+#   (main policy: target_posttraining/composite_seen/checkpoint-60000, all 500.)
+#   Published success, 30 rollouts per task, held-out test split, our four discovery tasks
+#   (PreSoakPan, RinseSinkBasin, StackBowlsCabinet, WashLettuce): G10 0.27 / 0.40 / 0.63 / 0.37
+#   (mean 0.42), G30 0.67 / 0.37 / 0.70 / 0.27 (0.50). The main checkpoint scored 0.61 on our
+#   200 discovery base episodes.
+# Runtime: exactly GR00T's (c4_rollouts.py load_policy, 16 actions per call, 4 denoising steps,
+#   per-call seeds), the checkpoint chosen by C4_GR00T_CKPT (and GROOT_DIR for the download). The
+#   policy is stateless, so the branching is the main audit's.
+#
+# Base: episodes 0-49 per task of the four discovery tasks, the seeds of c4_seeds.json and the
+#   scenes of data/c4 (C4_META_FROM=data/c4): the same 200 episodes as GR00T's discovery base,
+#   pi0.5, REKI and XR-1. Run directories data/c4_g10, data/c4_g30, one L4 each.
+#   Runtime sanity (base records only): pooled base success >= min_base_sr and successes in
+#   >= min_tasks tasks, else no arm runs and the loading is checked first.
+#   Trigger as 03_online_first_run.toml (q 0.95, D cross-fitted on the run's own successes).
+#   Extension, decided now so that no outcome enters it: if fewer than min_alarmed episodes are
+#   alarmed at 50 per task, the base goes to 75 per task (episodes 50-74 of c4_seeds.json, the
+#   RK1 / XR1 seeds), and if still fewer, to 100 (75-99, the XR1 seeds); the alarms are
+#   recomputed on the whole base before any arm. If still fewer, the arms run and the primary
+#   reading is labelled "underpowered".
+# Arms on every alarmed episode, as XR1 / RK1 / P5-S: live replay, all rollouts on L4, seeds
+#   policy_seed(task, episode, 100 + j): placebo AUfreshL G 4 and AUsameL from the first call at
+#   or after the alarm, home G 4 and reseed G 2 from the alarm, online re-trigger as the main
+#   audit (at most two recoveries).
+# Estimands per checkpoint (p5s.analyze with this file's [s2] / [budget]):
+#   PRIMARY tau_return = home - reseed, symmetric reading with margin 0.05 (BENEFICIAL / HARMFUL /
+#     EQUIVALENT / INCONCLUSIVE, p5s.reading).
+#   Secondary: tau_reroll, tau_total, base - placebo; B1-B3 with the main audit's C and threshold.
+#   Competence axis (descriptive, no test): tau_return, tau_total, budget cost and the dead share
+#     against the base success rate, for G10, G30 and the main checkpoint (its replication, fresh
+#     episodes of the same tasks), and per task.
+#   Sanity: replay failures <= max_replay_fail; >= min_alarmed alarmed episodes with every arm.
+# Cost: per checkpoint ~200-400 base episodes and ~1,000-1,100 branch items on one L4 (N 8), as
+#   the GR00T replication; ~50-60 CU each, ~100-120 CU in all.
+#
+# Change log
+# 2026-12-10 12:45, G30 base 0-49 complete (200 records, one L4, 11:10-12:44; data/c4_g30), no arm
+#   run. Checkpoint loaded: composite_seen_30p (setup log and the VM's checkpoint dir). Base SR:
+#   PreSoakPan 23/50, RinseSinkBasin 13/50, StackBowlsCabinet 37/50, WashLettuce 15/50 = 88/200
+#   (0.44; GR00T main 122/200 on the same episodes): runtime sanity passed. Alarmed (r3.alarms,
+#   q 0.95): 22 / 32 / 16 / 16 = 86 >= min_alarmed (false alarms 7): no extension. The arms run
+#   next on the same VM.
+# 2026-12-10 13:07, G10 base 0-49 complete (200 records, one L4, 11:35-13:06; data/c4_g10), no arm
+#   run. Checkpoint loaded: composite_seen_10p. Base SR: PreSoakPan 13/50, RinseSinkBasin 16/50,
+#   StackBowlsCabinet 32/50, WashLettuce 11/50 = 72/200 (0.36): runtime sanity passed. Alarmed:
+#   32 / 22 / 17 / 21 = 92 >= min_alarmed (false alarms 6): no extension. The arms run next on
+#   the same VM. (G30 arms started 12:47; first 17 audit items replay ok.)
+# 2026-12-10 20:05, G30 result (data/c4_g30; arms on the base's L4, 12:47-20:00). No rule, arm or
+#   seed changed. 86 alarmed episodes (PreSoakPan 22, RinseSinkBasin 32, StackBowlsCabinet 16,
+#   WashLettuce 16), 946 branch items, replay failures 0.
+#   PRIMARY tau_return (home - reseed) = -0.009, CI90 [-0.052, +0.035] (CI95 [-0.058, +0.044]):
+#   INCONCLUSIVE (the lower bound just passes -margin; no benefit: upper bound 0.035 < 0.05).
+#   tau_reroll +0.023 [-0.006, +0.052]; tau_total +0.015 [-0.029, +0.058]; base - placebo
+#   -0.017 [-0.055, +0.020] (p exchangeable 0.36); all INCONCLUSIVE. Rates after the alarm: base
+#   0.081, placebo 0.099, home 0.113, reseed 0.122. False alarms (n 7): success lost home 0.50,
+#   placebo 0.43. Dead share 0.85 of 79 alarmed failures.
+#   B1 budget cost 0.000 [0.000, 0.000] (checked: the placebo's 34 successes come with a median
+#   990 steps left, none inside its paired return's steps), home - matched +0.015; B2 admission
+#   0.63, gate - random within task +0.006 [-0.009, +0.021] NOT SHOWN (the 32 rejected episodes
+#   have no success under any arm); B3 slope +0.040 [-0.025, +0.113]. Mean return 162 steps.
+#   Same-seed check: 66/86 reproduced, all on L4 (p5s.analyze's hardware split is pi0.5's
+#   episode list and does not apply).
+# 2026-12-10 21:55, G10 result (data/c4_g10; arms on the base's L4, 13:16-21:50, all 1,012 items
+#   pulled). No rule, arm or seed changed. 92 alarmed episodes (PreSoakPan 32, RinseSinkBasin 22,
+#   StackBowlsCabinet 17, WashLettuce 21), 1,012 branch items, replay failures 0.
+#   PRIMARY tau_return (home - reseed) = +0.068, CI90 [+0.024, +0.114] (CI95 [+0.016, +0.120]):
+#   BENEFICIAL. Post hoc: one-sided p 0.005 (stratified bootstrap, 20,000) and 0.008 (episode
+#   sign flip); this is one of seven declared primary readings of the audit (GR00T replication,
+#   pi0.5, REKI, XR-1, TRIG, G30, G10), and a Bonferroni bar of 0.05 / 7 = 0.007 sits at it.
+#   tau_reroll +0.005 [-0.027, +0.038] EQUIVALENT; tau_total +0.073 [+0.035, +0.114] BENEFICIAL;
+#   base - placebo +0.005 [-0.030, +0.041] EQUIVALENT (p exchangeable 0.73). Rates after the
+#   alarm: base 0.065, placebo 0.060, home 0.133, reseed 0.065.
+#   Per task home - reseed (descriptive): PreSoakPan +0.117, RinseSinkBasin 0.000,
+#   StackBowlsCabinet +0.044, WashLettuce +0.083; episodes with any home success 8 / 4 / 7 / 3.
+#   Split (descriptive): dead failures (n 78, no placebo success) home 0.074 vs reseed 0.013; live
+#   failures (n 8) 0.375 vs 0.375; false alarms (n 6) home keeps 0.58, reseed 0.33 (success lost
+#   home 0.42, placebo 0.54). Dead share 0.91 of 86 alarmed failures.
+#   B1 budget cost +0.005 [0.000, +0.014], home - matched +0.079 [+0.043, +0.117]; B2 admission
+#   0.58, gate - random within task +0.007 [-0.011, +0.024] NOT SHOWN, gate - always home -0.024
+#   [-0.049, -0.005]; B3 slope +0.067 [+0.008, +0.137]. Mean return 165 steps.
+#   Same-seed check: 62/92 reproduced, all on L4.
+#   Reading: on the weakest checkpoint, returning home beats re-sampling in place, by rescuing
+#   dead failures (the pattern of GR00T's discovery dead failures, +0.10); on 30p (-0.009) and
+#   the full checkpoint's replication (+0.028) it does not. Not monotone in competence; read as
+#   one positive among seven, near the multiplicity bar.
+
+[cp]
+min_base_sr = 0.10
+min_tasks = 3
+
+[s2]  # read by c4_rollouts.py under C4_S2=1 C4_S2_GATES=projects/self_forecast_rl/13_less_data.toml
+episodes_per_task = 50
+placebo_group_size = 4
+r3_methods = ["home", "reseed"]
+r3_group_sizes = { home = 4, reseed = 2 }
+equivalence_margin = 0.05
+min_effect = 0.05
+n_boot = 2000
+max_replay_fail = 0.05
+min_alarmed = 80
+
+[budget]
+cost_steps = 172
+tau = 1.0
+ratio_cap = 3.0

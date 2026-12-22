@@ -1,0 +1,79 @@
+# HX: does the slack bind? Declared 2026-12-10, before any HX rollout (src/self_forecast_rl/hx.py).
+# Question (from the records of seven runs, observational): a return rescues a dead failure only
+# when the episode has time left to redo the stalled stage and the stages after it. Dead failures
+# with slack < 0 gain 0.01 from home, those with slack in [0, 1) 0.10-0.13 (slack in L_med; hx.py).
+# Slack is confounded with the alarm time and the task; HX moves it alone: the same branch items,
+# same seeds, with the horizon extended by `extra` steps (C4_HORIZON_EXTRA; the env's done off).
+#
+# Runs: G10 (13_less_data.toml, GR00T N1.5 composite_seen_10p, data/c4_g10) and G30 (composite_seen_30p,
+#   data/c4_g30), each on one L4 VM after CPR, NEW=0, C4_S2_GATES=13_less_data.toml (the items and
+#   seeds of the original runs), C4_ONLY=@projects/self_forecast_rl/configs/hx_items_<run>.txt
+#   (written now by `python -m self_forecast_rl.hx items <run>`: G10 518 items, G30 436), the base
+#   copied to the HX data dir and pushed with EXTRA, PHASES=branch_audit_l,branch_r3.
+# Episodes: the original run's alarmed base failures with every arm and no placebo win (dead), with
+#   a slack; group short (slack < 0) and long (slack >= 0). Draws per arm below (j = 0.. of the
+#   original items).
+# Estimands (pooled over the two runs, bootstrap within run x task):
+#   PRIMARY tau_total(+extra) = home - placebo at horizon + extra, short group. Reading: SLACK BINDS
+#     if >= min_effect with the 90% CI lower bound > 0; SLACK DOES NOT BIND if the upper bound <
+#     min_effect; else INCONCLUSIVE (and the symmetric reading p5s.reading).
+#     Prediction if the slack binds: ~0.10 (the long group's tau_total at the horizon).
+#   Secondary: the same along +0, +extra/4, ... (dose); home_gain and placebo_gain (+extra vs +0,
+#     same draws: does time alone revive a dead failure?); tau_return(+extra) in the short group;
+#     the long group's curve (does more time help where the slack is already >= 0?); per run.
+# Cost: 954 items (G10 25 short + 53 long, G30 23 short + 42 long), ~205 s each with the extra
+#   (G10/G30 records: ~120 s fixed + 0.08 s a step), ~3 h per VM: ~15-20 CU.
+#   Sanity: replay failures <= max_replay_fail; same outcome at the original horizon as the
+#     original record of the same item (determinism, reported); n_short >= min_short.
+#
+# Change log
+# 2026-12-11 10:40: G10 part done (518/518 items; VM g10rb lost to an expired Colab login at
+#   344 items, finished on g10re by resume). Replay failures 0; same outcome at the horizon as the
+#   original record 0.994. G10 alone (n_short 25 < min_short: the primary waits for G30):
+#   short: home 0.02 -> 0.08 at +600 (gain +0.06 [+0.03, +0.09]), placebo 0 -> 0.04 (gain +0.04
+#     [0, +0.12]), reseed 0 -> 0.04; tau_total(+600) +0.04 [+0.01, +0.08] (below the predicted
+#     ~0.10); tau_return(+600) +0.04 [+0.01, +0.08]. Most of the change by +300.
+#   long: home 0.09 -> 0.13 (gain +0.042 [+0.014, +0.080]), placebo 0.009 -> 0.009 (no gain);
+#     tau_total +0.080 [+0.038, +0.132] at +0 -> +0.123 [+0.071, +0.184] at +600.
+# 2026-12-11 19:50: HX done (G30 436/436 on g10rd; 954 items, replay failures 0, same outcome at
+#   the horizon 0.996). n_short 48 >= min_short, n_long 95.
+#   PRIMARY tau_total(+600), short: +0.026, CI90 [-0.016, +0.062], CI95 [-0.026, +0.068]:
+#     INCONCLUSIVE (symmetric INCONCLUSIVE); below the predicted ~0.10.
+#   short: home 0.010 -> 0.078 (gain +0.068 [+0.036, +0.099]), placebo 0 -> 0.052 (gain +0.052
+#     [+0.010, +0.104]), reseed 0 -> 0.021; tau_return(+600) +0.057 [+0.026, +0.089].
+#   long: home 0.089 -> 0.137 (gain +0.047 [+0.026, +0.074]), placebo 0.005 -> 0.011 (+0.005
+#     [0, +0.016]); tau_total +0.084 [+0.050, +0.121] at +0 -> +0.126 [+0.082, +0.174] at +600.
+#   Per run, tau_total(+600) short / long: G10 +0.040 [+0.010, +0.080] / +0.123 [+0.071, +0.184];
+#     G30 +0.011 [-0.065, +0.076] / +0.131 [+0.060, +0.214].
+#   Reading: time limits home in both groups (home gains +0.05-0.07), but in the short group time
+#   also revives the placebo (dead there is partly a time-out), so the return's own edge does not
+#   reach the long group's; with +600 the short group's home (0.078) stays below the long group's
+#   (0.137): the slack gap is part time, part harder episodes.
+
+[hx]
+extra = 600            # steps past the horizon (~1 L_med of G10/G30; every short slack is >= -1 L_med)
+cost_steps = 172       # return steps when an episode has no home record (budget.cost_steps)
+min_effect = 0.05
+n_boot = 2000
+max_replay_fail = 0.05
+min_short = 40
+
+[hx.draws.short]
+placebo = 2
+home = 4
+reseed = 2
+
+[hx.draws.long]
+placebo = 2
+home = 4
+reseed = 0
+
+[hx.runs.G10]
+orig = "data/c4_g10"
+hx = "data/c4_g10hx"
+ckpt = "gr00t_n1-5/target_fraction/composite_seen_10p"
+
+[hx.runs.G30]
+orig = "data/c4_g30"
+hx = "data/c4_g30hx"
+ckpt = "gr00t_n1-5/target_fraction/composite_seen_30p"

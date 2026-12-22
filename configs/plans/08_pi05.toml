@@ -1,0 +1,79 @@
+# P5-S: the placebo-controlled recovery audit (step 2 / step 3 part R design) on the second policy,
+# pi0.5 (lerobot/pi05_robocasa; runtime and base episodes of 04_pi05_screen.toml). Declared
+# 2026-12-06 22:40, after the GR00T step-3 results and before any P5-S rollout. The authors chose a
+# journal paper that merges two drafts, with pi0.5 as the second policy
+# (full design, not the cheap shifted-placebo variant).
+#
+# Run directory data/c4_p5s. Base: the 200 pi0.5 base episodes of data/c4_pi05/base (episodes 0-49
+#   of PreSoakPan, RinseSinkBasin, StackBowlsCabinet, WashLettuce; same scenes and seeds as GR00T;
+#   episodes 0-4 ran on an L4, 5-49 on an A100, 04_pi05_screen.toml change log), copied unchanged. No new
+#   base episode. Trigger as 03_online_first_run.toml (q 0.95, D cross-fitted on this run's successes):
+#   102 alarmed episodes (7 on successes), the alarms of the pi0.5 R3 run.
+# Arms on every alarmed episode, live replay (C4_OBS_PHASE=live), branch rollouts on L4 only, seeds
+#   shared across arms by index j (policy_seed(task, episode, 100 + j), as GR00T):
+#   placebo AUfreshL G 4, home G 4, reseed G 2, AUsameL (same-seed pipeline check). 1,122 items.
+#   The earlier pi0.5 R3 records (data/c4_pi05/branch_r3: home, reseed, G 2, shifted replay) are
+#   not pooled with these.
+# Estimands (per-episode means over alarmed episodes with every arm, paired differences, 90% CI by
+#   bootstrap over episodes stratified by task, n_boot; 95% CIs reported with them):
+#   tau_return = home - reseed (what the return adds over re-sampling in place),
+#   tau_reroll = reseed - placebo, tau_total = home - placebo.
+# PRIMARY, tau_return, symmetric reading with margin m = equivalence_margin:
+#   BENEFICIAL    mean >= m and CI90 lower bound > 0
+#   HARMFUL       mean <= -m and CI90 upper bound < 0
+#   EQUIVALENT    CI90 inside (-m, +m)
+#   INCONCLUSIVE  otherwise
+#   (The GR00T held-out pool, post hoc: home - reseed -0.005, 95% CI [-0.043, +0.034], n 236.)
+# Secondary (no decision): tau_reroll and tau_total with the same reading; base - placebo and the
+#   exchangeability p; false-alarm loss; per-task values; B1 matched-budget placebo and B2 / B3
+#   ([budget] below, the GR00T settings unchanged; L_med from this run's successful base episodes,
+#   noisy for RinseSinkBasin with 4 successes); the home return reaching its target (> 10 cm).
+# Pipeline (reported, no gate): AUsameL reproduction, split by the hardware of the base episode
+#   (L4: episodes 0-4; A100: 5-49). A GPU-dependent policy numeric is one candidate cause of the
+#   first-call mismatches (05_continue_arm_and_replay.toml change log 2026-12-03); a lower reproduction on the
+#   A100 episodes would point to it.
+# Sanity (else no verdict): replay failures <= max_replay_fail; >= min_alarmed alarmed episodes
+#   with every arm.
+# Expectation, stated before the data: pi0.5 succeeds on ~5% of its alarmed episodes and from
+#   restored on-track states on 0.62 (GR00T 0.89), so every contrast is expected near zero; the
+#   test is whether the GR00T pattern (return adds nothing over re-sampling; the return's budget
+#   cost) holds, not whether recovery helps pi0.5.
+# Cost: ~1,122 rollouts, 2 L4 VMs (shards 0/2 and 1/2), N = 5 workers each, ~25-30 CU.
+#
+# Change log
+# 2026-12-06 22:55, before any P5-S rollout (both VMs still waiting for an L4): the placebo and
+#   same-seed arms continue from the first policy call at or after the alarm, a multiple of the
+#   policy's chunk. pi0.5 executes 50-action chunks (04_pi05_screen.toml), not GR00T's 16, so the arm
+#   plan and the per-call chunk check read chunk = 50 from [s2] below (c4_rollouts.py). Without it
+#   every placebo item would have stopped on the chunk check. No rule or arm changed.
+# 2026-12-07 16:35, P5-S result (data/c4_p5s; arms on 2 L4 VMs, shards p5s_0 / p5s_1). Runs: the
+#   first arm pass lost a VM (03:10) and then the Colab login (04:34); both shards were relaunched
+#   with the finished arms pushed back, so items resume (a written record is skipped). One start
+#   failed: the gated PaliGemma tokenizer was missing on the VM; fixed by pushing the local copy
+#   (EXTRA=checkpoints/hf/paligemma-tokenizer). No rule, arm or seed changed.
+#   102 alarmed episodes (>= min_alarmed; PreSoakPan 29, RinseSinkBasin 43, StackBowlsCabinet 19,
+#   WashLettuce 11), 1,122 branch items, replay failures 0.
+#   PRIMARY tau_return (home - reseed) = -0.015, CI90 [-0.039, 0.010]: EQUIVALENT (margin 0.05).
+#   tau_reroll 0.003 [-0.022, 0.027] EQUIVALENT; tau_total -0.012 [-0.037, 0.010]
+#   EQUIVALENT; base - placebo 0.022 [-0.007, 0.054] INCONCLUSIVE (p exchangeable 0.94).
+#   Rates after the alarm: base 0.069, placebo 0.047, home 0.034, reseed 0.049.
+#   B2 (gated return): NOT SHOWN. B3 slope -0.037 [-0.106, 0.029].
+#   Same-seed check by the hardware of the base run: L4 8/9 reproduced, A100 0/93 (the base runs
+#   of 93 episodes were on A100, of 9 on L4; all arms on L4): the first-call mismatch is GPU numerics, not the replay.
+
+[s2]  # read by c4_rollouts.py under C4_S2=1 C4_S2_GATES=projects/self_forecast_rl/08_pi05.toml
+episodes_per_task = 50
+chunk = 50  # pi0.5 executes all 50 actions of a call
+placebo_group_size = 4
+r3_methods = ["home", "reseed"]
+r3_group_sizes = { home = 4, reseed = 2 }
+equivalence_margin = 0.05
+min_effect = 0.05
+n_boot = 2000
+max_replay_fail = 0.05
+min_alarmed = 95
+
+[budget]
+cost_steps = 172
+tau = 1.0
+ratio_cap = 3.0

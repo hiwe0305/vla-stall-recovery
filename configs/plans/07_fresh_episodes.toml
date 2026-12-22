@@ -1,0 +1,145 @@
+# Step 3: what lies behind the step-2 result. Declared 2026-12-05, before any step-3 rollout,
+# after the step-2 result (06_heldout_tasks.toml change log) and the failure decomposition (fd_gates.toml);
+# the authors asked to run all three parts.
+#
+# Why. Step 2: home - placebo -0.042 [-0.085, -0.004] on four new tasks, against +0.102 [0.039,
+# 0.165] on the C4 four where home was picked among six methods. Two readings fit: (W) the C4
+# estimate was inflated by selection and chance (winner's curse); (T) home really helps on the C4
+# four and not on the new tasks (task x method interaction). With four tasks per split, the data
+# cannot tell them apart (random-effects intervals). A replication on fresh
+# episodes of the C4 four can. Separately, the step-2 loss sits on ScrubCuttingBoard (home 0/64;
+# post hoc: the gripper-stall trigger fires at 0.73-0.91 of the horizon during scrubbing, and no
+# redo from home fits in the budget left), and 62% of LoadDishwasher home returns end > 10 cm from
+# the target; all step-2 branch videos were lost with a reclaimed VM.
+#
+# Part V (videos; descriptive, no decision). Re-run listed step-2 branch items with videos, in a
+# separate run directory data/c4_s3v whose base is a copy of the step-2 base of the two tasks (all
+# 100 episodes each, so the cross-fitted alarms are the step-2 ones). Same seeds, live replay, the
+# step-2 arm settings (C4_S2=1 with 06_heldout_tasks.toml). Items (C4_ONLY, task:episode:arm:j):
+#   ScrubCuttingBoard home j 0 on the five false alarms 45 48 63 77 78 and the failures 18 40;
+#     placebo (AUfreshL) j 1 on 45 (a placebo success, for contrast)
+#   LoadDishwasher home j 0 on 3 14 18 36 49 59 (step-2 return error > 10 cm) and 20 40 (< 1 cm)
+# Reproduction check (reported): a re-run reproduces its step-2 record if success, recovery steps
+#   and final position error (1 mm) are equal. Reproduced -> the video shows the lost rollout;
+#   otherwise it is labelled a fresh draw with the same seed, and the record mismatch is reported.
+#
+# Part R (replication of the C4 four on fresh episodes). Run directory data/c4_rep, base episodes
+# 0 .. episodes_per_task - 1 of PreSoakPan, RinseSinkBasin, StackBowlsCabinet, WashLettuce with new
+# seeds (configs/s3_seeds.json, default_rng(20261205), no env seed shared with C4). Everything else
+# as step 2: the trigger (03_online_first_run.toml, q 0.95, D cross-fitted on this run's successes), arms on
+# every alarmed base episode with the live replay and fresh seeds shared across arms:
+#   placebo AUfreshL G 4, home G 4, reseed G 2, AUsameL (pipeline check, reported).
+# Estimands and CI as step 2 (per-episode means over alarmed episodes with every arm; paired
+#   differences; 90% bootstrap CI stratified by task, n_boot), plus 95% CIs and per-task values.
+# PRIMARY, D = home - placebo on the replication episodes:
+#   REPLICATES        D >= min_effect and CI90 lower bound > 0. Reading T: home helps on the C4
+#                     four; the step-2 loss is a property of the task set.
+#   DOES NOT REPLICATE  CI90 upper bound < min_effect. Reading W: the C4 estimate was inflated.
+#   INCONCLUSIVE      otherwise.
+#   Reported with it: whether the CI90 excludes the C4 estimate (+0.102).
+# Secondary (CIs, no decision): base - placebo and the exchangeability p (does the C4 base deficit
+#   recur on the same tasks? yes -> task-specific; no -> the C4 deficit was a chance draw); reseed -
+#   placebo; home - reseed; false-alarm cost; dead / live / false-alarm classes (fd_gates.toml
+#   definitions); per-task; the pool of C4 and replication episodes; AUsameL reproduction.
+# Sanity (else no verdict): replay failures <= max_replay_fail; >= min_alarmed alarmed episodes
+#   with every arm ("underpowered": the authors decide whether to add episodes before any reading).
+# Power: C4 gave 71 alarmed of 200 episodes; 300 episodes -> ~105 alarmed. With G 4 for home and
+#   placebo, CI90 half-width ~0.05: power > 0.9 for D = 0.10, ~0.6 for D = 0.05.
+# Cost (step-2 rates, one L4 = 8 workers): V ~1 CU; R base ~9 CU, arms ~25 CU. R runs on two L4
+#   VMs (the base split by shard, merged, then the arms split by shard).
+#
+# Change log
+# 2026-12-05 10:10. Part R base complete (300 episodes, both shards, merged in data/c4_rep), no arm
+#   has run. Base success 207/300 (PreSoakPan 57/75, RinseSinkBasin 36/75, StackBowlsCabinet
+#   67/75, WashLettuce 47/75; C4: 122/200). Alarmed 73 (19 / 25 / 12 / 17; 12 of them base
+#   successes), below min_alarmed 100: more successes give a higher cross-fitted D (e.g.
+#   PreSoakPan 475-567 here against 390-468 in C4) and fewer alarms (24% of episodes against 36%).
+#   By the sanity rule the arms wait for the authors' decision on adding base episodes (adding
+#   episodes moves the cross-fitted D and so the alarms, so it must come before any arm).
+# 2026-12-05 10:10. Part V, first run: the copied base held only the two tasks, and the trigger's
+#   fold permutation (anchors.trigger_and_anchor, one rng over the tasks of the run directory)
+#   depends on every task there, so 10 of 16 items got another alarm step and Scrub 45 none (no
+#   item). The 3 items whose start matched and ran (Scrub 18, 78; LoadDishwasher 40) reproduced
+#   their step-2 records exactly (success, recovery steps, position error); LoadDishwasher 59 and
+#   Scrub 40 hit a CUDA out-of-memory error in the policy server (N 8 with video rendering).
+#   Fix: data/c4_s3v/base now holds the whole step-2 base (10 tasks; alarms identical to
+#   data/c4_s2, all 16 items match start and policy seed); the 11 mismatched or failed records are
+#   kept in data/c4_s3v_wrongstart (not used); the 13 missing items re-run with N 4.
+# 2026-12-05 10:30. Part V re-run done: 16 of 16 items reproduce their step-2 records exactly. The
+#   videos hold frames only while the policy acts (the return's scripted steps are unrendered),
+#   so no video shows a return and LoadDishwasher 36 (return to the horizon) has none. Added
+#   C4_VIDEO_SCRIPTED=1 (c4_rollouts.py: frames rendered straight from MuJoCo at the alarm and
+#   during scripted steps, observables untouched); the 15 home items re-run with it in
+#   data/c4_s3v2 (base = the whole step-2 base), with the same reproduction check, which also
+#   tests that the added rendering leaves the rollouts unchanged.
+# 2026-12-05 11:40. data/c4_s3v2: 15 of 15 reproduce exactly with C4_VIDEO_SCRIPTED=1 (rendering
+#   leaves rollouts unchanged). Read from the videos (descriptive, figure
+#   return_anatomy): LoadDishwasher returns that stop short use the whole arm budget (step 2:
+#   median 238 steps against 168 for arrivals; base moves 2-6 cm), the gripper held in the rack
+#   or on the counter top (no collision avoidance on the straight end-effector path), one case not
+#   converging with no obstacle in view; Scrub false alarms: return arrives (5-8 mm), no run
+#   completes by the horizon, sponge still in the gripper at the last frame in 4 of 5.
+# 2026-12-06 11:50. The authors chose to add base episodes (option A) and asked to run. Part R base
+#   goes to 115 episodes per task (episodes 75-114: s3_seeds.json, default_rng(20261206));
+#   episodes_per_task 75 -> 115 below. The cross-fitted D and the alarms are recomputed on all 460
+#   episodes before any arm (no arm has run). Expected ~112 alarmed. If fewer than min_alarmed have
+#   every arm, the arms still run (no further stop) and the primary reading is labelled
+#   "underpowered", as the sanity rule says.
+# 2026-12-06 11:50. Secondary analyses added before any part-R arm, from the post hoc budget
+#   analyses of the C4 and step-2 records (matched-budget and gate; [budget]):
+#   B1 matched-budget placebo: placebo draw j counts as a success iff its success_step <=
+#      H - r_j, r_j the steps of the first return of home draw j (same seed index j). Reported:
+#      home - matched placebo, placebo - matched placebo (90% and 95% CI as the primary).
+#   B2 budget gate: recover with home iff H - alarm - cost >= tau * L_med (cost, tau fixed below;
+#      L_med the median success_step of this run's successful base episodes of the task, read
+#      from the base like D). Episode value: home rate if admitted, else placebo rate. Reported:
+#      gate - placebo, gate - always home, gate - random gate with the task's own admission rate
+#      (exact expectation). Reading (tasks are fixed here, so this is within-task selection only):
+#      SELECTS if the CI90 of gate - random-within-task has lower bound > 0, else NOT SHOWN.
+#   B3 within-task slope of home - placebo on the budget ratio (H - alarm - cost) / L_med, capped
+#      at 3, task fixed effects, 90% CI (bootstrap over episodes within task).
+#   Post hoc on the C4 and step-2 records (for reference, not a prediction): gate - random within
+#   task +0.004 [-0.008, +0.015]; slope +0.034 [-0.037, +0.103]; the gate's pooled gain came from
+#   choosing tasks. Power for B2 here is low; a null is the expected outcome under that reading.
+# 2026-12-06 16:10. Part R base complete: 460 episodes (115 per task; episodes 75-114 on two L4
+#   VMs, shards 0/2 and 1/2, done 13:59 and 14:24). Alarms recomputed on all 460 before any arm:
+#   100 alarmed (PreSoakPan 19, RinseSinkBasin 36, StackBowlsCabinet 19, WashLettuce 26; 37 of
+#   them among episodes 75-114), equal to min_alarmed. Arms start on this base unchanged.
+# 2026-12-06 21:45. Part R result (sfrl s3; 1100 branch records, replay failures 0, powered).
+#   PRIMARY home - placebo +0.035, CI90 [-0.013, +0.083], CI95 [-0.020, +0.093]: INCONCLUSIVE;
+#   the CI90 excludes the C4 estimate +0.102. Rates: base 0.200, placebo 0.163, home 0.198,
+#   reseed 0.170. base - placebo +0.038 [-0.008, +0.083] (exchangeability p 0.95: the C4 base
+#   deficit does not recur). AUsameL reproduced 70/100 (C4 52/71, step 2 65/138).
+#   B1 placebo - matched +0.025 [+0.013, +0.040]; home - matched +0.060 [+0.013, +0.107].
+#   B2 admission 0.54 (PreSoakPan 0.58, RinseSinkBasin 0.33, StackBowlsCabinet 1.00, WashLettuce
+#   0.46); gate - placebo +0.060 [+0.020, +0.100]; gate - always home +0.025 [+0.003, +0.050];
+#   gate - random within task +0.027 [+0.008, +0.047]: SELECTS. B3 slope +0.124 [+0.002, +0.251].
+#   Descriptive: the within-task gain comes mostly from PreSoakPan (admitted 11: home - placebo
+#   +0.341; rejected 8: -0.062); three secondaries, no multiplicity correction.
+[budget]
+cost_steps = 172      # mean first-return length of home over the C4 and step-2 home draws
+tau = 1.0
+ratio_cap = 3.0
+
+[s2]  # read by c4_rollouts.py under C4_S2=1 C4_S2_GATES=projects/self_forecast_rl/07_fresh_episodes.toml
+episodes_per_task = 115
+placebo_group_size = 4
+r3_methods = ["home", "reseed"]
+r3_group_sizes = { home = 4, reseed = 2 }
+min_effect = 0.05
+equivalence_margin = 0.05
+n_boot = 2000
+max_replay_fail = 0.05
+min_alarmed = 100
+
+[s3]
+c4_estimate = 0.102
+video_items = ["ScrubCuttingBoard:45:R3home:0", "ScrubCuttingBoard:48:R3home:0",
+               "ScrubCuttingBoard:63:R3home:0", "ScrubCuttingBoard:77:R3home:0",
+               "ScrubCuttingBoard:78:R3home:0", "ScrubCuttingBoard:18:R3home:0",
+               "ScrubCuttingBoard:40:R3home:0", "ScrubCuttingBoard:45:AUfreshL:1",
+               "LoadDishwasher:3:R3home:0", "LoadDishwasher:14:R3home:0",
+               "LoadDishwasher:18:R3home:0", "LoadDishwasher:36:R3home:0",
+               "LoadDishwasher:49:R3home:0", "LoadDishwasher:59:R3home:0",
+               "LoadDishwasher:20:R3home:0", "LoadDishwasher:40:R3home:0"]
+repro_pos_tol_m = 0.001

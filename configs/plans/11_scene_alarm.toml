@@ -1,0 +1,78 @@
+# TRIG: the confirmation re-run under a second trigger (journal version, priority 3 B; is
+# the trigger too simple?; the authors chose it 2026-12-09). Declared 2026-12-09 11:00, before
+# any TRIG rollout. Policy GR00T N1.5 (as 06_heldout_tasks.toml), the four confirmation tasks
+# (KettleBoiling, LoadDishwasher, ScrubCuttingBoard, StoreLeftoversInBowl), the confirmation's base
+# episodes 0-99 per task unchanged (copied from data/c4_s2/base to data/c4_trig/base; seeds
+# s2_seeds.json).
+#
+# Trigger (src/self_forecast_rl/trigger2.py, C4_TRIGGER=scene): a scene event at a checkpoint
+# (every 10 steps) when, since the previous one, a task object moved > 5 mm or turned > 0.05 rad,
+# or a fixture joint changed > 0.01 (robot joints excluded: the first 13 qpos entries). Alarm when
+# no scene event for more than D steps; D = 0.95 quantile of the longest event-free stretch in
+# successful base episodes of the task, cross-fitted over five folds of episodes (the folds of the
+# gripper trigger); alarms up to MIN_BRANCH_BUDGET steps before the horizon. The thresholds are
+# physical and were fixed before any comparison. The trigger reads object and fixture state from
+# the simulator: it is privileged (a perception system would supply it on a robot); it serves to
+# separate trigger quality from recovery quality, not as a deployable method.
+# Offline comparison on the stored base records, done before this declaration (no arm outcome):
+#   confirmation tasks (400 base episodes): failures alarmed 0.83 (gripper 0.73), false alarms on
+#   successes 0.052 (0.069); ScrubCuttingBoard: failures alarmed 0.89 (0.29), false alarms 0.03
+#   (0.08), alarm at 0.43 of the horizon with 684 steps left (0.84, 188). Discovery: 0.89 / 0.08
+#   (gripper 0.81 / 0.07); replication: 0.72 / 0.06 (0.58 / 0.06).
+#   Alarmed with the scene trigger: KettleBoiling 26, LoadDishwasher 34, ScrubCuttingBoard 39,
+#   StoreLeftoversInBowl 57 = 156.
+# Arms on every alarmed episode, as the confirmation (live replay, L4 only, seeds
+# policy_seed(task, episode, 100 + j)): placebo AUfreshL G 4 (from the first call at or after the
+# alarm), AUsameL, home G 4 and reseed G 2 from the alarm, the online re-trigger also the scene
+# trigger (at most two recoveries).
+# Estimands (paired, per alarmed episode, 90% CI by bootstrap over episodes within task, 2000):
+#   PRIMARY tau_return = home - reseed, symmetric reading with margin 0.05 (p5s.reading).
+#   Secondary: home - placebo (the confirmation's primary under the gripper trigger: -0.042
+#   [-0.085, -0.004]) and reseed - placebo, read the same way; per task (descriptive, with
+#   ScrubCuttingBoard against its gripper-trigger value -0.281); B1-B3 with C = 172 and the
+#   threshold of the replication; the alarmed failures with no placebo success (dead share).
+#   Sanity: replay failures <= max_replay_fail; >= min_alarmed alarmed episodes with every arm.
+# Cost: ~1,716 branch items on two L4 VMs (N 8), ~17 VM-hours, ~40 CU.
+#
+# Change log
+# 2026-12-10 08:15, TRIG result (data/c4_trig; shard 0 on one L4 10:24-12:52, the Colab login
+#   expired and the VM was reclaimed, resumed 18:30-03:27 from the pulled records; shard 1 on a
+#   second L4 22:03-08:02). No rule, arm or seed changed. 156 alarmed episodes (Kettle 26,
+#   LoadDishwasher 34, Scrub 39, StoreLeftovers 57), all with every arm; 1,716 branch items,
+#   replay failures 0. Online scene re-trigger checked on the records: second recovery in 106 of
+#   the first 241 R3 items, each more than D after the first.
+#   PRIMARY tau_return (home - reseed) = +0.002, CI90 [-0.032, 0.038] (CI95 [-0.038, 0.046]):
+#   EQUIVALENT.
+#   Secondary: home - placebo +0.030 [0.002, 0.059] INCONCLUSIVE (gripper trigger: -0.042
+#   [-0.085, -0.004]); reseed - placebo +0.029 [0.002, 0.058] INCONCLUSIVE; base - placebo +0.013
+#   [-0.019, 0.045] EQUIVALENT (p exchangeable 0.83). Rates: base 0.103, placebo 0.090, home
+#   0.120, reseed 0.119.
+#   Per task home - placebo / home - reseed: Kettle +0.067 / +0.019, LoadDishwasher -0.029 /
+#   -0.044, ScrubCuttingBoard +0.071 / +0.045 (gripper trigger home - placebo -0.281),
+#   StoreLeftovers +0.022 / -0.009.
+#   False alarms (alarmed base successes, n 16): success lost home 0.48, placebo 0.48 (gripper
+#   trigger: home 0.70, placebo 0.22). Failures (n 140): home - reseed +0.007, home - placebo
+#   +0.034. Dead share: 0.914 of the alarmed failures have no placebo success.
+#   B1 home - placebo +0.030 [0.002, 0.059], home - matched placebo +0.042 [0.014, 0.071];
+#   B2 gate - random within task +0.004 [-0.007, 0.016] NOT SHOWN (admission 0.48); B3 slope
+#   0.024 [-0.036, 0.078].
+#   Overlap: 106 of the 156 scene-alarmed episodes were also alarmed by the gripper trigger (136).
+#   Reading: with an earlier, more selective trigger the return is equivalent to a re-roll;
+#   the confirmation's negative home - placebo and the ScrubCuttingBoard collapse came with the
+#   gripper trigger's late alarms, and the return itself adds nothing either way.
+
+[s2]  # read by c4_rollouts.py under C4_S2=1 C4_S2_GATES=projects/self_forecast_rl/11_scene_alarm.toml C4_TRIGGER=scene
+episodes_per_task = 100
+placebo_group_size = 4
+r3_methods = ["home", "reseed"]
+r3_group_sizes = { home = 4, reseed = 2 }
+min_effect = 0.05
+equivalence_margin = 0.05
+n_boot = 2000
+max_replay_fail = 0.05
+min_alarmed = 100
+
+[budget]
+cost_steps = 172
+tau = 1.0
+ratio_cap = 3.0

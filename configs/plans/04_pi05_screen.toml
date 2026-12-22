@@ -1,0 +1,141 @@
+# P5: a second policy for the re-entry study (C4 / R2 / R3). Declared 2026-12-01, after the GR00T N1.5 results (R3 decision: analysis paper) and
+# before any pi0.5 rollout.
+#
+# Why: one policy cannot carry a journal claim about "a stalled frozen VLA". The question is whether
+# the GR00T findings (oracle headroom; home ~ stage start; online gain mostly from re-sampling)
+# hold for a policy of another family.
+#
+# Policy: lerobot/pi05_robocasa (pi0.5, LeRobot port, trained on RoboCasa365 Human300 = the 300
+# pretraining tasks incl. the four Composite-Seen tasks used here; no target-task post-training).
+# No public pi0.5 checkpoint post-trained on the Composite-Seen tasks exists (2026-12-01 Hub
+# search; one gated). RoboCasa365 reports multi-task pi0.5 at 7.1% on Composite-Seen and
+# RoboCasa-Shift screened the multi-task pi0 at 2/40 clean on these four tasks, so the screen
+# below is expected to be close.
+# Runtime (scripts/p5_policy.py): checkpoint defaults (chunk 50, all 50 executed, 10 flow steps),
+# observation / action conversion identical to lerobot.envs.robocasa, noise drawn from the call
+# seed. Same tasks, seeds and scenes as GR00T (C4_META_FROM=data/c4: the stored ep_meta), so the two
+# policies are paired episode by episode.
+#
+# P0 screen (episodes 0-4 of each task, 20 in all, ~1 CU):
+#   stop if pooled successes <= stop_max_successes. (True SR 0.15 -> P(stop) 0.18; SR 0.25 -> 0.02.)
+#   Reported either way: SR and stages completed per task, videos.
+# P1 (only after P0 passes, and after the authors confirm compute: the full chain is ~40-60 CU):
+#   base episodes 0-49 per task; continue to C4 / R2 / R3 with the GR00T gate files unchanged only
+#   if >= min_failed_branchable failed episodes are branchable and >= min_success_per_task
+#   successes in >= min_tasks_with_success tasks (the R3 trigger's threshold is learned from
+#   successful episodes).
+# If P0 stops: the second policy is the authors' choice between (a) GR00T N1.5 trained on less target
+# data (official composite_seen_10p / 30p checkpoints: same family, lower competence) and (b) the
+# gated pi0.5 Composite-Seen SFT checkpoint (access request). Nothing else is tried on pi0.5.
+#
+# Change log
+# 2026-12-01, 11:20, P0 screen run 1 (20 episodes): 0/20 successes, 0 stages completed anywhere; the
+#   videos show the base driving away from the task. Cause: the runtime used the state / action
+#   order of LeRobot's RoboCasa wrapper, but the checkpoint's normalization statistics (and its
+#   training set) use robosuite's flat order (p5_policy.py docstring). Run 1 measured a broken
+#   runtime, so it does not count: the same screen (same episodes, same rule) is rerun with the
+#   corrected order. Data of run 1 kept as data/c4_pi05_run1_wrongorder.
+# 2026-12-01, 12:05, P0 screen run 2 (corrected order, same 20 episodes and scenes as GR00T):
+#   6/20 successes (PreSoakPan 1, RinseSinkBasin 1, StackBowlsCabinet 3, WashLettuce 1); 10 of the
+#   14 failures complete at least one stage (stalls, as with GR00T). P0 PASSES (> stop_max_successes). GR00T on the same 20: 15/20. ~0.5 s per
+#   pi0.5 call (L4, 5 workers). P1 waits for the authors' compute decision (~45-60 CU).
+# 2026-12-01, 20:05, the authors confirmed compute. P1 is run as declared
+#   above (GR00T gate files unchanged, no reduced design). Step 1: base episodes 0-49 per task; the
+#   20 screen episodes (run 2, same runtime and seeds) are kept as episodes 0-4. The P1 conditions
+#   are checked on the 200 base episodes before any branch is run.
+# 2026-12-01, 20:30, no L4 assignable (Service Unavailable x5): base episodes
+#   5-49 run on an A100-40GB VM with N=8 workers (screen episodes 0-4 ran on an L4). Worker count
+#   does not change rollouts (per-call seeded noise); the GPU model may change the policy's float
+#   results, so the hardware of every episode is recorded here and reported.
+# 2026-12-01, 20:50, REDUCED DESIGN for the branches (to save compute; declared
+#   while the base run is still going, before any pi0.5 branch exists). [p5.reduced] below; runs
+#   with P5_REDUCED=1 (src/self_forecast_rl/p5.py), branches on L4 only (A100 = 3.5x the CU/h).
+#   - C4 (arms A, B, C; 01_perfect_timing.toml otherwise unchanged, controls included) and R2 on a
+#     stratified random subset: failed_per_task failed episodes with an incomplete stage per task
+#     (all of them if fewer), drawn with the seed below. R2 arms: H, L, Hc, Bc (group sizes and
+#     other settings of 02_return_targets.toml unchanged). Not run for pi0.5: G, Z, Hj.
+#   - R3 on every base episode with an alarm (its comparison is over all base episodes), methods
+#     reseed and home only (home = controller return, the declared one). Not run: lift, lookback,
+#     grip, home_j.
+#   - Estimands: p_A, p_B, p_C, gain_BC, capture and the R2 differences are means over subset
+#     episodes (unchanged formulas). The headroom H_A is estimated as
+#     sum_t (n_branchable_t / N) x mean p_A over task t's subset episodes, which equals GR00T's
+#     H_A when the subset is the whole set. Bootstrap stratified by task over the subset episodes.
+#   - The gates and the decision rules of c4 / r2 / 03_online_first_run.toml apply unchanged to these
+#     estimands. A full replication (all failed episodes, all arms) is left for later, if a
+#     result calls for it.
+#   Expected cost on L4: ~95 worker-hours, ~19 h with 5 workers, ~45 CU.
+# 2026-12-01, 22:12, P1 base done (200 episodes; 5-49 on A100, 21:40 -> 22:06, ~13.6 CU incl. setup):
+#   SR 0.265 (PreSoakPan 16/50, RinseSinkBasin 4/50, StackBowlsCabinet 25/50, WashLettuce 8/50;
+#   GR00T on the same scenes 0.61). 147 failed episodes, all with an incomplete stage (branchable);
+#   first incomplete stage 0 in 76 of them (RinseSinkBasin 25, WashLettuce 35). P1 conditions
+#   PASS (147 >= 30; >= 3 successes in 4 of 4 tasks). R3 trigger: 102 alarms, 7 on successes.
+#   Branches (reduced design) start on L4: C4, R2, R3 on three VMs in parallel.
+[p5]
+checkpoint = "lerobot/pi05_robocasa"
+screen_episodes = [0, 1, 2, 3, 4]
+stop_max_successes = 1
+min_failed_branchable = 30
+min_success_per_task = 3
+min_tasks_with_success = 3
+
+[p5.reduced]
+failed_per_task = 15
+seed = 5
+r2_arms = ["H", "L", "Hc", "Bc"]
+r3_methods = ["reseed", "home"]
+
+# Change log (continued)
+# 2026-12-02, 23:30, branch runs. First launch (2026-12-01 22:15) never ran: the launcher's check
+#   for the GPU type read the wrong command's output and released every L4 it was given (7 h, no
+#   compute used). Second launch (05:41): R2 ran to the end on an L4 (528 planned items, 528
+#   records, 0 errors, 4 excluded); R3 did not run (the env setup lost its connection, the policy
+#   server could not start); C4 did not run (the job start failed unnoticed). From 06:10 every pull
+#   failed: the local rsync was upgraded to 3.2.8 that morning and refuses to write through the
+#   data/ symlink. The R2 records were recovered from the last downloaded archive. Idle VMs cost
+#   ~19 CU. Fixed (Makefile colab-pull, c4_watch.sh); R3 and C4 relaunched 23:25 on two L4 VMs.
+#   No rule, subset or arm changed.
+# 2026-12-03, 04:47, R3 done (L4, 5 workers, 00:26 -> 04:43, ~10 CU; 408 planned items, 408
+#   records, 0 errors; videos pulled). Methods reseed and home, 102 alarmed episodes (7 of them
+#   successes), 2 rollouts each.
+#   SR over the 200 episodes: base 0.265, reseed 0.255, home 0.255; home - reseed 0.0
+#   [-0.015, 0.015]; reseed - base -0.01 [-0.025, 0.0025]. Declared decision (03_online_first_run.toml):
+#   method_works = false.
+#   On the alarmed episodes: base 7/102, reseed 10/204, home 10/204. On the 95 that the base run
+#   fails: reseed 2/190, home 6/190. On the 7 that it wins: reseed 8/14, home 4/14 (false-alarm
+#   loss 0.43 / 0.71).
+#   Base against reseed (the GR00T anomaly, 05_continue_arm_and_replay.toml): exchangeable here, one-sided
+#   p = 0.95; after a second alarm reseed wins 1/84 on base failures (GR00T: 14/84). The GR00T
+#   gap between the base run and reseed does not appear on pi0.5.
+#   Budget (post hoc): healthy-finish ceiling at the alarm (share of the task's successful base
+#   episodes that finish from the start of the stage in progress within horizon - alarm) 0.48
+#   (PreSoakPan 0.66, RinseSinkBasin 0.49, StackBowlsCabinet 0.43, WashLettuce 0.06; GR00T 0.89).
+#   The alarm comes late for a policy this slow (median alarm step 578-1557, median successful
+#   episode 817-1584 steps), so about half of the null is the remaining budget; the other half
+#   is not: with a ceiling of 0.48 the recoveries reach 0.01-0.03.
+# 2026-12-03, 08:07, C4 done (L4, 5 workers, 00:09 -> 08:03, ~19 CU with setup; 720 planned items,
+#   720 records, 0 errors, 0 replay failures, 4 arm-B rollouts excluded; 716 videos pulled).
+#   Arms A 240, B 176, C 176 on the 60 subset episodes, controls 128.
+#   Declared rule (01_perfect_timing.toml): "setup failed a sanity check", NO VERDICT. Two checks fail:
+#   - sr_mcnemar: compares the base outcomes with the RoboCasa-Shift records of GR00T (1 vs 41
+#     discordant). It tests the GR00T setup against its reference and does not apply to another
+#     policy; "GR00T gate files unchanged" above should have excepted it.
+#   - controls: on-track restores of successful episodes succeed 79/128 = 0.62 (required 0.80;
+#     GR00T 0.89). This one stands. 27 of the 49 failed controls are PreSoakPan, 26 of them stop
+#     at turn_on_sink_water and run to the horizon (not a budget effect: the base run finished
+#     from the same state in 150-450 steps). Controls restored at the start of the faucet stage
+#     succeed 10/24 (GR00T 25/28); restored one stage earlier (place_sponge_in_sink) they
+#     complete that stage in 15/16 and the task in 3/16. Other stages: place_stack_in_cabinet
+#     0.75, rinse_two_basin_zones 0.50, start_washing_lettuce 0.85, wash 0.92.
+#     Reading (post hoc): a state from which pi0.5 once succeeded is not a state from which it
+#     succeeds again; its successes on the faucet tasks are draws of a ~0.4 per-attempt stage,
+#     so "return to the stage start" has a low ceiling whatever the return costs. The check
+#     cannot tell this from a restore that degrades the policy's input (the observation phase
+#     shift of 05_continue_arm_and_replay.toml is in every branch rollout, GR00T's too).
+#   Numbers, descriptive (no gate): p_A 0.208 [0.156, 0.264], p_B 0.017 [0.0, 0.041], p_C 0.023
+#   [0.005, 0.049], gain_BC -0.006 [-0.033, 0.022], capture 0.09 [0.0, 0.19]; headroom (reduced
+#   estimand) 0.153. GR00T: p_A 0.36, p_B 0.25, p_C 0.11, gain_BC 0.14, capture 0.66, H_A 0.14.
+#   Budget (post hoc): healthy-finish ceiling of A 0.90, of B and C 0.25 (median budget 1386 /
+#   610 steps). B and C are bounded by the horizon; A is not, and stays at 0.21.
+#   By failure class (sfrl decomp, A - B on subset episodes): faucet_hard 0 / 0 (n 7), faucet_other
+#   0.21 / 0.02, object_displaced 0.34 / 0.0, object_intact 0.11 / 0.0, rinse_sweep 0.13 / 0.08.

@@ -1,0 +1,123 @@
+# RK: REKI-2B (kyutai/reki-2b-robocasa365) as a third policy for the recovery audit (journal
+# version). Declared 2026-12-06
+# 23:00, before any REKI rollout. The authors chose REKI first among the non-GR00T families.
+#
+# Policy: REKI-2B finetuned on the RoboCasa365 human demonstrations of the 300 pretraining tasks
+# (no target-task post-training). Published success in the pretraining kitchens (split
+# "pretrain", 50 episodes per task): PreSoakPan 0.48, RinseSinkBasin 0.46, StackBowlsCabinet 0.66,
+# WashLettuce 0.62, KettleBoiling 0.20, LoadDishwasher 0.48, ScrubCuttingBoard 0.38,
+# StoreLeftoversInBowl 0.38. Our episodes use the target kitchens (split "target", the GR00T
+# scenes), so a lower rate is possible.
+# Runtime (scripts/reki_policy.py, envs/reki): inputs and action order as REKI's own RoboCasa365
+# sim server; one call per 20 env steps from step 0; 20 actions executed per call; flow noise
+# drawn on the CPU from the call seed; compile off. REKI is stateful (register memory of the last
+# two calls, chained over the episode): every rollout is a memory stream; a branch rebuilds the
+# memory by replaying the base run's calls on the replayed observations (c4_rollouts.py,
+# C4_MEMORY=1), so branches start at a call boundary (multiple of 20).
+#
+# RK0 screen (~3 CU, one L4), data/c4_reki:
+#   base episodes 0-9 of PreSoakPan, RinseSinkBasin, StackBowlsCabinet, WashLettuce (seeds of
+#   c4_seeds.json, scenes of data/c4: C4_META_FROM, paired with GR00T episode by episode), then
+#   mem-check at calls 200 and 600 of every base episode long enough.
+#   PASS (runtime) if pooled successes >= min_successes and successes in >= min_tasks tasks.
+#   PASS (memory replay) if the replayed-memory chunk equals the stored one (max abs diff <=
+#     repro_tol) in >= min_mem_repro of the checks, and the fresh-memory chunk differs (> repro_tol)
+#     in at least one check (else the memory does not act and the check proves nothing).
+#   Reported either way: SR and stages per task against GR00T on the same 40 episodes, mem-check
+#   differences, the fresh-call repeat (determinism of a call), ms per call.
+#   If the runtime fails: the state / action order and camera mapping are checked against REKI's
+#   sim server before anything else; nothing is tuned on outcomes.
+# RK1 (only after RK0 passes and the authors confirm compute): the full audit as P5-S
+#   (08_pi05.toml): base episodes, alarms, placebo G4, home G4, reseed G2, same-seed check,
+#   declared in this file before its first rollout.
+#
+# Change log
+# 2026-12-07 01:15, RK0 result (one L4, 23:37-01:14; data/c4_reki, logs c4_reki/mem_check):
+#   runtime PASS: 17/40 successes (PreSoakPan 5, RinseSinkBasin 4, StackBowlsCabinet 6,
+#     WashLettuce 2), successes in 4 tasks. Same 40 episodes (base_state_hash equal to data/c4 on
+#     40/40): GR00T 28/40, pi0.5 12/40. REKI's published pretrain-kitchen rates of these 4 tasks
+#     average 0.555; 0.425 here in the target kitchens.
+#   memory replay PASS: 80/80 replays ok; replayed-memory chunk within repro_tol in 70/80 (0.875)
+#     (exactly equal in 69; call 200: 39/40, call 600: 31/40; misses 0.0015-0.007 except one
+#     gripper flip, 2.0, WashLettuce 2 at 600); fresh-memory chunk differs in 80/80 (min 0.016,
+#     median 0.089), so the memory acts and the replay restores it. Fresh-call repeat identical
+#     in 80/80 (a call is deterministic given seed and memory). Server 414 ms per call (busy
+#     ~70-80% with 6 workers: calls are served one at a time, the throughput limit for RK1).
+# 2026-12-07 09:40, RK1 declared before any RK1 rollout (the authors confirmed the compute after RK0):
+#   the full audit as P5-S (08_pi05.toml), run directory data/c4_reki.
+#   Base: episodes 0-49 per task of the 4 discovery tasks (0-9 are RK0's, same code and
+#     hardware, kept), GR00T's scenes and seeds (C4_META_FROM=data/c4). Trigger as 03_online_first_run.toml
+#     (q 0.95, D cross-fitted on this run's successes). If fewer than min_alarmed episodes alarm,
+#     episodes 50-74 per task are added before any arm (as step 3 part R), and the trigger
+#     recomputed on all.
+#   Arms on every alarmed episode, branch rollouts on L4 only, live replay, seeds shared by index
+#     j (policy_seed(task, episode, 100 + j)): placebo AUfreshL G 4, home G 4, reseed G 2,
+#     AUsameL. Every arm branches at b = the first call of the base run at or after the alarm (a
+#     multiple of 20; r3_start_chunk below: c4_rollouts.py / r3.py), its memory rebuilt by the
+#     warm calls of the base run before b (RK0). The memory is kept through the home return: the
+#     scripted return's steps are not policy calls, the first call after it chains on the calls
+#     before the alarm (as the reseed arm's first call does). A memory-reset home arm is not run.
+#   Estimands, PRIMARY (tau_return = home - reseed, symmetric reading, margin
+#     equivalence_margin), secondary, sanity and budget analyses exactly as 08_pi05.toml
+#     (p5s.analyze with this file's [s2] / [budget]); all base and branch episodes on L4, so the
+#     same-seed check is not split by hardware.
+#   Cost: ~200 base episodes + ~1,000-1,200 branch items, 2 L4 VMs, N = 6, ~30 CU (server-bound:
+#     ~0.41 s per call, one call at a time).
+# 2026-12-07 20:15, RK1 base 0-49 complete (200 records, two L4 VMs, 17:37-20:05), no arm run.
+#   Base SR: PreSoakPan 22/50, RinseSinkBasin 10/50, StackBowlsCabinet 31/50, WashLettuce 14/50.
+#   Alarmed (r3.alarms, q 0.95, D cross-fitted): 15 / 23 / 18 / 20 = 76 < min_alarmed (false
+#   alarms 3 / 1 / 2 / 2). By the declared rule, episodes 50-74 per task are added before any arm:
+#   c4_seeds.json had 50 per task, so seeds for 50-74 were drawn now (numpy default_rng(20261207),
+#   task by task, episode by episode, as s3_seeds.json; no env seed shared with c4/s2/s3 seeds;
+#   episodes 0-49 unchanged). No GR00T scene exists for 50-74: their scenes come from the env seed
+#   (episode_meta), so they are not paired with GR00T. episodes_per_task 50 -> 75 below; the alarms
+#   are recomputed on all 300 before any arm.
+# 2026-12-07 22:55, RK1 base 0-74 complete (300 records; 50-74 on one L4, 20:44-22:51), no arm
+#   run. Base SR: PreSoakPan 36/75, RinseSinkBasin 22/75, StackBowlsCabinet 47/75, WashLettuce
+#   18/75. Alarmed (recomputed on all 300): 17 / 27 / 25 / 31 = 100 >= min_alarmed (false alarms
+#   3 / 1 / 3 / 1). The arms run now (two shards, as P5-S).
+# 2026-12-08 16:30, RK1 result (data/c4_reki; arms on two L4 VMs, shard 0 22:55-02:15 and, after
+#   the Colab login expired and the VM was reclaimed, 04:59-10:37 resumed from the pulled records;
+#   shard 1 08:25-16:21). No rule, arm or seed changed. 100 alarmed episodes (PreSoakPan 17,
+#   RinseSinkBasin 27, StackBowlsCabinet 25, WashLettuce 31), 1,100 branch items, replay failures 0.
+#   PRIMARY tau_return (home - reseed) = -0.023, CI90 [-0.070, 0.023]: INCONCLUSIVE (the lower
+#   bound passes -margin; no benefit of the return is seen: the upper bound is 0.023 < min_effect).
+#   tau_reroll 0.008 [-0.008, 0.025] EQUIVALENT; tau_total -0.015 [-0.060, 0.030] INCONCLUSIVE;
+#   base - placebo -0.028 [-0.063, 0.008] INCONCLUSIVE (p exchangeable 0.19).
+#   Rates after the alarm: base 0.080, placebo 0.108, home 0.093, reseed 0.115.
+#   B1 home - matched placebo 0.013 [-0.030, 0.053]; B2 (gated return) NOT SHOWN; B3 slope 0.032
+#   [-0.056, 0.133].
+#   Same-seed check (AUsameL): 70/100 reproduced the base outcome, all on L4. p5s.analyze splits
+#   this by pi0.5's base hardware (its episode list), which does not apply here: the split it
+#   prints (L4 5/7, A100 65/93) is by episode number only. For REKI the same-seed branch also
+#   rebuilds the memory (RK0: replayed chunk within tol in 70/80), so fewer reproduce than a
+#   stateless policy on one GPU type.
+# 2026-12-09 10:20, RK2 declared in 12_reki_memory_reset.toml before any RK2 rollout (the authors chose it):
+#   a home arm with the memory reset after each return (home_mr, G 4, RK1's home seeds), on RK1's
+#   100 alarmed episodes; primary home_mr - home. RK1's records and readings are unchanged.
+
+[rk0]
+episodes = 10
+min_successes = 8
+min_tasks = 3
+repro_tol = 0.001
+min_mem_repro = 0.8
+mem_check_at = [200, 600]
+
+[s2]  # RK1, read by c4_rollouts.py under C4_S2=1 C4_S2_GATES=projects/self_forecast_rl/09_reki.toml
+episodes_per_task = 75
+chunk = 20  # REKI executes 20 actions per call
+placebo_group_size = 4
+r3_methods = ["home", "reseed"]
+r3_group_sizes = { home = 4, reseed = 2 }
+r3_start_chunk = 20  # R3 arms branch at a call of the base run (memory replay)
+equivalence_margin = 0.05
+min_effect = 0.05
+n_boot = 2000
+max_replay_fail = 0.05
+min_alarmed = 80
+
+[budget]
+cost_steps = 172
+tau = 1.0
+ratio_cap = 3.0
