@@ -81,7 +81,8 @@ def counts(S) -> dict:
         "groups": dict(Counter(s.group for s in S)),
         "groot_share": pct(np.mean([s.run not in OTHER_POLICIES for s in S])),
         "replays": len(replays),
-        "failed_replays": sum(not r["replay_ok"] for r in replays),
+        "failed_replays": sum(not r["replay_ok"] and "error" not in r for r in replays),
+        "stopped_on_error": sum("error" in r for r in replays),
     }
 
 
@@ -315,6 +316,12 @@ def timing() -> dict:
         ("home_driven", "stage_start_driven"),
     ]
     out = paired(rollouts, arms, pairs)
+    # sensitivity: placed poses that overlap the scene count as failures instead of being left out
+    out["overlap"] = {
+        "excluded": sum(r["excluded"] for r in rollouts),
+        "placed": sum(r["arm"].endswith("_placed") for r in rollouts),
+        "as_failures": paired([{**r, "excluded": False} for r in rollouts], arms, pairs),
+    }
     left = {(r["arm"], r["task"], r["episode"]): r["steps_left"] for r in rollouts}
     keys = [k for k, v in by_stall(rollouts).items() if all(a in v for a in arms)]
     out["steps_left"] = {

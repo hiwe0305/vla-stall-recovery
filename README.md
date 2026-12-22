@@ -18,7 +18,8 @@ stalled state, the robot either
 | without PreSoakPan, the one task in which GR00T gains | −0.4 (−2.3 to 1.5) |
 
 The repository holds the code that collected the rollouts, the analysis, and the figures. The 16,000 stored rollouts are
-in a separate [data archive](data/README.md).
+on Hugging Face: [hiwe0305/vla-stall-recovery](https://huggingface.co/datasets/hiwe0305/vla-stall-recovery), as tables and as
+the original records ([description](data/README.md)).
 
 ## Reproduce the results (no GPU, no simulator)
 
@@ -56,7 +57,8 @@ scripts/collect.sh gr00t_10p
 | `src/stallrec/sim/` | exact replay to a stall, the return motions, the rollouts |
 | `src/stallrec/policies/` | policy server, and one adapter per policy |
 | `src/stallrec/analysis/`, `figures/` | statistics, tables and figures |
-| `scripts/` | installation, collection, data archive |
+| `src/stallrec/export.py`, `scripts/pack_data.py` | the published data set, from the records |
+| `scripts/` | installation, collection, download of the data |
 | `tests/` | tests; the logic of the rollouts runs on a small fake simulator |
 
 To audit **another policy**, add an adapter with a `chunk(obs, seed)` method to `src/stallrec/policies/`, its properties

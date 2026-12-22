@@ -1,35 +1,20 @@
-"""data/runs -> the files of the data archive: one <run>.tar.gz per run, a table of all rollouts and
-checksums.   python scripts/pack_data.py [OUT, default dist/data]"""
+"""data/runs -> the published data set: Parquet tables, the records themselves, card and checksums.
 
-import csv
+pip install -e ".[data]" && python scripts/pack_data.py [OUT, default dist/data]"""
+
 import gzip
 import hashlib
-import shutil
 import sys
 import tarfile
 from pathlib import Path
 
-from stallrec.config import DATA, ROOT, runs
-from stallrec.records import load_rollouts
+import pyarrow as pa
+import pyarrow.parquet as pq
 
-COLUMNS = (
-    "run",
-    "study",
-    "task",
-    "episode",
-    "arm",
-    "j",
-    "alarm",
-    "start",
-    "original_success",
-    "success",
-    "end_step",
-    "n_recoveries",
-    "completed_stages",
-    "policy_seed",
-    "replay_ok",
-    "excluded",
-)
+from stallrec import export
+from stallrec.config import DATA, ROOT, runs
+
+REPOSITORY = "https://github.com/hiwe0305/vla-stall-recovery"
 
 
 def plain(info: tarfile.TarInfo) -> tarfile.TarInfo:
@@ -39,27 +24,52 @@ def plain(info: tarfile.TarInfo) -> tarfile.TarInfo:
     return info
 
 
+def write(table: pa.Table, path: Path) -> None:
+    if table.num_rows:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        pq.write_table(table, path, compression="zstd", write_page_index=True)
+
+
+def write_trajectories(run, path: Path) -> None:
+    """In groups of 20 episodes: an episode has up to 0.6 MB of states."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    files = sorted(run.episodes_dir.glob("*/[0-9][0-9][0-9].json"))
+    options = {"compression": "zstd", "write_page_index": True, "use_dictionary": ["run", "policy", "task", "task_set"]}
+    options["use_byte_stream_split"] = [f"{c}.list.element.list.element" for c in ("qpos", "qvel")]
+    with pq.ParquetWriter(path, export.TRAJECTORIES, **options) as out:
+        for i in range(0, len(files), 20):
+            rows = pa.concat_tables([export.trajectory(run, f) for f in files[i : i + 20]])
+            out.write_table(rows.combine_chunks(), row_group_size=20)
+
+
+def write_raw(run, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        path.open("wb") as raw,
+        gzip.GzipFile("", "wb", mtime=0, fileobj=raw) as gz,
+        tarfile.open(fileobj=gz, mode="w") as tar,
+    ):
+        for file in sorted(p for p in run.dir.rglob("*") if p.is_file()):
+            tar.add(file, f"runs/{file.relative_to(DATA / 'runs')}", filter=plain)
+
+
 def main() -> None:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist/data"
-    out.mkdir(parents=True, exist_ok=True)
-    with (out / "rollouts.csv").open("w", newline="") as f:
-        table = csv.DictWriter(f, COLUMNS, extrasaction="ignore")
-        table.writeheader()
-        for run in runs().values():
-            for study in ("rollouts", "timed", "first_replay"):
-                table.writerows({**r, "run": run.name, "study": study} for r in load_rollouts(run, study))
+    if out.exists() and any(out.iterdir()):
+        sys.exit(f"{out} is not empty")
     for run in runs().values():
-        with (
-            (out / f"{run.name}.tar.gz").open("wb") as raw,
-            gzip.GzipFile("", "wb", mtime=0, fileobj=raw) as gz,
-            tarfile.open(fileobj=gz, mode="w") as tar,
-        ):
-            for path in sorted(p for p in run.dir.rglob("*") if p.is_file()):
-                tar.add(path, f"runs/{path.relative_to(DATA / 'runs')}", filter=plain)
-        print(run.name, f"{(out / f'{run.name}.tar.gz').stat().st_size / 1e6:.1f} MB", flush=True)
-    shutil.copy(ROOT / "data/README.md", out / "README.md")
-    files = sorted(p for p in out.iterdir() if p.name != "SHA256SUMS")
-    (out / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in files))
+        write(export.rollouts(run), out / f"rollouts/{run.name}.parquet")
+        write(export.rollouts(run, ("timed",)), out / f"perfect_timing/{run.name}.parquet")
+        if not run.episodes_of:
+            write(export.episodes(run), out / f"episodes/{run.name}.parquet")
+            write_trajectories(run, out / f"trajectories/{run.name}.parquet")
+        write_raw(run, out / f"raw/{run.name}.tar.gz")
+        print(run.name, flush=True)
+    text = (ROOT / "data/README.md").read_text().replace("](../", f"]({REPOSITORY}/blob/main/")
+    (out / "README.md").write_text(f"---\n{(ROOT / 'data/card.yaml').read_text()}---\n\n{text}")
+    raw = sorted((out / "raw").glob("*.tar.gz"))
+    sums = (f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in raw)
+    (out / "raw/SHA256SUMS").write_text("".join(sums))
 
 
 if __name__ == "__main__":

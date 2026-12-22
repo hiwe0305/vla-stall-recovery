@@ -1,0 +1,16 @@
+license: cc-by-4.0
+language: [en]
+pretty_name: Recovery of stalled vision-language-action policies in RoboCasa365
+task_categories: [robotics]
+tags: [vision-language-action, robocasa, simulation, manipulation, failure-recovery, evaluation]
+size_categories: [10K<n<100K]
+configs:
+  - config_name: rollouts
+    default: true
+    data_files: [{split: train, path: "rollouts/*.parquet"}]
+  - config_name: perfect_timing
+    data_files: [{split: train, path: "perfect_timing/*.parquet"}]
+  - config_name: episodes
+    data_files: [{split: train, path: "episodes/*.parquet"}]
+  - config_name: trajectories
+    data_files: [{split: train, path: "trajectories/*.parquet"}]
