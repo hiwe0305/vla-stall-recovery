@@ -53,6 +53,12 @@ def write_raw(run, path: Path) -> None:
             tar.add(file, f"runs/{file.relative_to(DATA / 'runs')}", filter=plain)
 
 
+def card() -> str:
+    """data/README.md with the settings of the data set; its images come from the code repository."""
+    text = (ROOT / "data/README.md").read_text().replace("](../", f"]({REPOSITORY}/raw/main/")
+    return f"---\n{(ROOT / 'data/card.yaml').read_text()}---\n\n{text}"
+
+
 def main() -> None:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist/data"
     if out.exists() and any(out.iterdir()):
@@ -65,8 +71,7 @@ def main() -> None:
             write_trajectories(run, out / f"trajectories/{run.name}.parquet")
         write_raw(run, out / f"raw/{run.name}.tar.gz")
         print(run.name, flush=True)
-    text = (ROOT / "data/README.md").read_text().replace("](../", f"]({REPOSITORY}/blob/main/")
-    (out / "README.md").write_text(f"---\n{(ROOT / 'data/card.yaml').read_text()}---\n\n{text}")
+    (out / "README.md").write_text(card())
     raw = sorted((out / "raw").glob("*.tar.gz"))
     sums = (f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in raw)
     (out / "raw/SHA256SUMS").write_text("".join(sums))

@@ -1,5 +1,7 @@
 # Recovery of stalled vision-language-action policies in RoboCasa365
 
+![One stall, continued in three ways from the same saved state: Continue, Re-query and Home](../assets/stall.gif)
+
 16,378 rollouts from stalled states, and the 2,660 original episodes they start from, with every action and the simulator
 state every 10 steps. These are the records behind all tables and figures of *When Does Sending a Stalled Robot Home Help? A
 Paired Audit of Training-Free Recovery for Vision-Language-Action Policies*.
@@ -9,7 +11,14 @@ state, the simulated robot either **continues**, **re-queries** the policy in pl
 the policy. The records cover four policies (GR00T N1.5 with three amounts of data, pi0.5, REKI-2B and
 Xiaomi-Robotics-1) on eight household tasks of RoboCasa365.
 
-Code: <https://github.com/hiwe0305/vla-stall-recovery>. Licence: CC BY 4.0.
+Code: [github.com/hiwe0305/vla-stall-recovery](https://github.com/hiwe0305/vla-stall-recovery). Licence: CC BY 4.0.
+
+![After a stall alarm, Continue finishes the planned actions, Re-query drops them and queries the policy at once, and Home drives to the start pose first](../assets/readme/protocol.png)
+
+![Home minus Re-query in each of the ten runs](../assets/readme/runs.png)
+
+*Effect of the return on task success in each run (number of stalls in parentheses). GR00T gains on PreSoakPan; elsewhere we
+found no clear gain.*
 
 ## Use
 
