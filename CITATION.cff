@@ -5,5 +5,9 @@ type: software
 version: 1.0.0
 license: MIT
 authors:
-  - family-names: TODO
-    given-names: TODO
+  - family-names: Duong
+    given-names: Dinh Hieu
+  - family-names: Nguyen
+    given-names: Dinh Manh Linh
+  - family-names: Dao
+    given-names: Thi Thanh
