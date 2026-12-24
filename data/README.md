@@ -2,7 +2,7 @@
 
 ![One stall, continued in three ways from the same saved state: Continue, Re-query and Home](../assets/stall.gif)
 
-16,378 rollouts from stalled states, and the 2,660 original episodes they start from, with every action and the simulator
+17,457 rollouts from stalled states, and the 3,060 original episodes they start from, with every action and the simulator
 state every 10 steps. These are the records behind all tables and figures of *When Does Sending a Stalled Robot Home Help? A
 Paired Audit of Training-Free Recovery for Vision-Language-Action Policies*.
 
@@ -15,10 +15,10 @@ Code: [github.com/hiwe0305/vla-stall-recovery](https://github.com/hiwe0305/vla-s
 
 ![After a stall alarm, Continue finishes the planned actions, Re-query drops them and queries the policy at once, and Home drives to the start pose first](../assets/readme/protocol.png)
 
-![Home minus Re-query in each of the ten runs](../assets/readme/runs.png)
+![Home minus Re-query in each of the eleven runs](../assets/readme/runs.png)
 
 *Effect of the return on task success in each run (number of stalls in parentheses). GR00T gains on PreSoakPan; elsewhere we
-found no clear gain.*
+found no clear gain, and XR-1 lost success on the held-out tasks.*
 
 ## Use
 
@@ -36,10 +36,10 @@ repository does this.
 
 | Table | One row is | Rows |
 |---|---|---|
-| `rollouts` | a rollout from the moment of a stall alarm | 13,960 |
+| `rollouts` | a rollout from the moment of a stall alarm | 15,039 |
 | `perfect_timing` | a rollout of the study with perfect timing (Table 1 of the paper) | 2,418 |
-| `episodes` | an original episode: outcome, stages, scene | 2,660 |
-| `trajectories` | the actions and simulator states of an original episode | 2,660 |
+| `episodes` | an original episode: outcome, stages, scene | 3,060 |
+| `trajectories` | the actions and simulator states of an original episode | 3,060 |
 | `raw/` | the same records as the code reads them, one archive per run | |
 
 All tables share `run`, `task` and `episode`. There are no camera images or videos. To reproduce the paper, use the script
@@ -60,6 +60,7 @@ All tables share `run`, `task` and `episode`. There are no camera images or vide
 | `pi05` | pi0.5 | discovery | 200 | gripper |
 | `reki` | REKI-2B | discovery | 300 | gripper |
 | `xr1` | Xiaomi-Robotics-1 | discovery | 400 | gripper |
+| `xr1_heldout` | same, with four `requery` rollouts per stall instead of two | held out | 400, in the scenes of `gr00t_full_heldout` | gripper |
 
 Discovery tasks: PreSoakPan, RinseSinkBasin, StackBowlsCabinet, WashLettuce. Held-out tasks: KettleBoiling, LoadDishwasher,
 ScrubCuttingBoard, StoreLeftoversInBowl. The runs that reuse the episodes of another run have no rows in `episodes` and
@@ -99,7 +100,7 @@ apply or was not recorded.
 | `first_call` | index, in the seed sequence, of the first policy query after `start`: 0, or for `same_seed` that of the original episode |
 | `reproduced`, `stopped_early` | arm `same_seed` only: whether the actions repeated those of the original episode. It stops once at least 320 steps have agreed; its outcome is then **copied from the original episode** |
 | `n_compared`, `first_chunk_max_diff`, `first_step_over_tol` | arms `continue` and `same_seed`: number of steps compared with the original actions; largest difference in the first action chunk; first step that differs |
-| `error` | message of the one rollout that stopped on a software error |
+| `error` | message of the two rollouts that stopped on a software error |
 
 **`perfect_timing` only**: `stage` (the stalled stage), `stage_start`, `steps_left`, `target_step` (step of the original episode
 whose pose is the target), `penetration` (overlap of a placed pose with the scene, in metres), `return` (as in `recoveries`).
@@ -116,15 +117,15 @@ states. The size of a state depends on the objects in the scene.
 
 | `exclusion_reason` | Rollouts | Why |
 |---|---|---|
-| `camera_failure` | 82 | In at least one frame all three images were black or flat, so the policy was blind. |
+| `camera_failure` | 84 | In at least one frame all three images were black or flat, so the policy was blind. |
 | `pose_overlap` | 42 | Perfect timing only: the pose in which the robot was placed overlapped the scene by more than 1 cm. The rule was fixed before the study. The rollouts were not run. |
-| `software_error` | 1 | The policy server failed. |
+| `software_error` | 2 | The policy server failed. |
 
 * `pose_overlap` concerns 42 of the 1,050 rollouts with a placed pose (4.0%), in 13 episodes. Table 1 of the paper compares only
   episodes that have every arm, which leaves 62 of 75. With all 75, and the excluded rollouts counted as failures, the gain
   over staying in place is 11.0 percentage points (95% CI 3.7 to 18.7) for the home pose and 12.0 (4.7 to 19.7) for the pose
   at the start of the stage. The paper reports 12.9 (4.8 to 21.4) and 15.7 (7.3 to 24.6).
-* The paper counts 97 camera failures. The other 15 belong to a preliminary pi0.5 run that it does not use.
+* The paper counts 99 camera failures. The other 15 belong to a preliminary pi0.5 run that it does not use.
 * 10 planned rollouts of `gr00t_full_heldout` (StoreLeftoversInBowl) were lost with a cloud machine.
 
 ## Two versions of the replay
@@ -135,6 +136,11 @@ episode. The current version avoids this. In `gr00t_full`, the arms other than `
 with perfect timing, were collected with the first version. All other runs used the current one. `first_replay` holds the
 `continue` and `same_seed` rollouts of the first version, with which the paper compares the two versions, and a first
 attempt to correct it (`same_seed_clocks_kept`). The code repository contains only the current version.
+
+## Versions
+
+* **v1.1** adds `xr1_heldout`. All other records are those of v1.0.
+* **v1.0**: the first ten runs, their side studies and the study with perfect timing.
 
 ## Files in `raw/`
 

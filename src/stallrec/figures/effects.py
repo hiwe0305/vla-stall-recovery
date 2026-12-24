@@ -19,12 +19,13 @@ DISCOVERY = (
 HELD_OUT = (
     ("gr00t_full_heldout", "GR00T, held-out tasks"),
     ("gr00t_full_heldout_scene", "GR00T, held-out, scene alarm"),
+    ("xr1_heldout", "XR-1, held-out tasks"),
 )
 
 
 def runs() -> str:
     """Figure 2: Home minus Re-query in every run, PreSoakPan apart."""
-    fig, ax = plt.subplots(figsize=(WIDTH, 3.55))
+    fig, ax = plt.subplots(figsize=(WIDTH, 3.85))
     fig.subplots_adjust(left=0.31, right=0.985, top=0.9, bottom=0.125)
     ax.axvspan(-5, 5, color=BAND, zorder=0, lw=0)
     ax.axvline(0, color=INK2, lw=0.8, zorder=1)
@@ -97,7 +98,7 @@ def tap() -> str:
             ax.plot(q, i, "s", ms=6, color=REQUERY, zorder=2)
             ax.plot(h, i, "o", ms=7, color=HOME, zorder=2)
             ax.text(
-                h + 1.4,
+                h + 1.9,
                 i,
                 f"{signed(effect['est'])}  [{number(effect['ci95'][0])}, {number(effect['ci95'][1])}]",
                 va="center",
@@ -150,7 +151,7 @@ def who_gains() -> str:
     b.text(net + 0.12, 3, signed(net) + "  net", va="center", weight="bold")
     a.set_yticks(range(3), labels)
     a.set_ylim(3.5, -0.6)
-    a.set_xlim(-27, 13)
+    a.set_xlim(-31.3, 13)
     b.set_yticks([])
     b.set_ylim(3.5, -0.6)
     b.set_xlim(-3.2, 5.6)

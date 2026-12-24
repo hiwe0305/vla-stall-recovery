@@ -1,4 +1,4 @@
-"""The five tables of the paper, as Markdown -> results/tables.md.
+"""The six tables of the paper, as Markdown -> results/tables.md.
 
 python -m stallrec.analysis.tables"""
 
@@ -61,7 +61,7 @@ def build(R: dict) -> str:
         )
     out.append(
         table(
-            "Table 2. All ten runs",
+            "Table 2. All eleven runs",
             [
                 "Run",
                 "Episodes",
@@ -72,6 +72,23 @@ def build(R: dict) -> str:
                 "Home (%)",
                 "Home - Re-query (pp, 95% CI)",
             ],
+            rows,
+        )
+    )
+    rows = []
+    for name, label in (
+        ("false_alarm", "False alarms, all runs"),
+        ("false_alarm_xr1_heldout", "False alarms, XR-1 on held-out tasks"),
+        ("lost", "Lost cases, all runs"),
+    ):
+        for key, where in (("arrived", "reached home"), ("not_arrived", "stopped short")):
+            d = R["by_arrival"][name][key]
+            rates = (d["success"][a] for a in ("continue", "requery", "home"))
+            rows.append([label, where, d["home-requery"]["n"], *rates, interval(d["home-requery"])])
+    out.append(
+        table(
+            "Table 3. Success by whether the first return came within 10 cm of the start pose",
+            ["Stalls", "First return", "n", "Continue (%)", "Re-query (%)", "Home (%)", "Home - Re-query (pp, 95% CI)"],
             rows,
         )
     )
@@ -89,7 +106,7 @@ def build(R: dict) -> str:
             )
     out.append(
         table(
-            "Table 3. The comparison planned for each run, in the order of the runs",
+            "Table 4. The comparison planned for each run, in the order of the runs",
             ["Run", "Planned comparison", "Difference (pp, 90% CI)", "Reading"],
             rows,
         )
@@ -107,7 +124,7 @@ def build(R: dict) -> str:
             for n in names
         ]
         out.append(
-            table(f"Table 4. Home - Re-query by task (pp, stalls in parentheses), {kind} tasks", ["Run", *tasks], rows)
+            table(f"Table 5. Home - Re-query by task (pp, stalls in parentheses), {kind} tasks", ["Run", *tasks], rows)
         )
     rows = [
         [
@@ -119,7 +136,7 @@ def build(R: dict) -> str:
     ]
     out.append(
         table(
-            "Table 5. Successful rollouts from the three stalls of Fig. 5",
+            "Table 6. Successful rollouts from the three stalls of Fig. 5",
             ["Stall", "Original", "Continue", "Re-query", "Home"],
             rows,
         )

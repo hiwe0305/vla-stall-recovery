@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pyarrow as pa
 
-from .config import Run
+from .config import HELD_OUT, Run
 from .records import read_json
 
 INT, FLOAT, TEXT, BOOL = pa.int64(), pa.float64(), pa.string(), pa.bool_()
@@ -144,8 +144,7 @@ def _table(rows: list[dict], schema: pa.Schema) -> pa.Table:
 
 
 def _where(run: Run, task: str) -> dict:
-    held_out = run.name.startswith("gr00t_full_heldout")
-    kind = "screening" if task in run.alarm_tasks else "held_out" if held_out else "discovery"
+    kind = "screening" if task in run.alarm_tasks else "held_out" if run.name in HELD_OUT else "discovery"
     return {"run": run.name, "policy": run.policy, "task": task, "task_set": kind}
 
 

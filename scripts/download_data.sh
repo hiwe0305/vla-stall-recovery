@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# The stored records of the paper -> data/runs (about 410 MB unpacked).
+# The stored records of the paper -> data/runs (about 470 MB unpacked).
 # Usage: scripts/download_data.sh            from the published data set
 #        FROM=<directory> scripts/download_data.sh     from files that are already here (its raw/ directory)
 set -euo pipefail
-DATASET=${DATASET:-hiwe0305/vla-stall-recovery}; REVISION=${REVISION:-v1.0}   # on huggingface.co/datasets
+DATASET=${DATASET:-hiwe0305/vla-stall-recovery}; REVISION=${REVISION:-v1.1}   # on huggingface.co/datasets
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 if [ -z "${FROM:-}" ]; then
   FROM=$ROOT/data/download; mkdir -p "$FROM"

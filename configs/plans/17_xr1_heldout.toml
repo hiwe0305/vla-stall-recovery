@@ -1,0 +1,135 @@
+# XH: Xiaomi-Robotics-1 on the four held-out tasks (KettleBoiling, LoadDishwasher,
+# ScrubCuttingBoard, StoreLeftoversInBowl). Declared 2026-12-23, before any XR-1 rollout on these
+# tasks; the authors asked for the run.
+#
+# Why. In the ten runs of the paper only GR00T ran on the held-out tasks
+#   (data/c4_s2: home - reseed -0.029, 95% CI [-0.081, +0.018], 136 alarms). Whether "no clear
+#   benefit of home there" is a property of GR00T cannot be read from those runs. XR-1 is the
+#   strongest of the other policies on the discovery tasks (data/c4_xr1: base 0.72, home - reseed
+#   +0.018, 83 alarms). Known before this declaration: all of the above, and XR-1's published
+#   success on these tasks (its summary.json, split "pretrain", 50 episodes per task):
+#   KettleBoiling 0.74, LoadDishwasher 0.72, ScrubCuttingBoard 0.80, StoreLeftoversInBowl 0.84.
+#   "Held out" means the tasks had no part in the design of the recovery procedure; XR-1, like
+#   GR00T, met them in training.
+#
+# Run directory data/c4_xr1h. Policy, server and history window as XR1 (10_xr1.toml).
+# Base: episodes 0-99 per task, 400 in all: the scenes (C4_META_FROM=data/c4_s2) and seeds
+#   (C4_SEEDS=configs/s2_seeds.json) of GR00T's held-out run, so the two policies are paired by
+#   scene. The number of base episodes is final: none is added, whatever the alarm count.
+#   Setup check on the first pulled records: base success of >= 20 episodes below 0.20, or worker
+#   tracebacks, stops the job; the setup is then checked against XR-1's evaluator, and nothing is
+#   tuned on outcomes. XR0's window check (76 replays) is not repeated: it does not depend on the
+#   task, and AUsameL below reports the reproduction here.
+# Trigger: the gripper alarm of 03_online_first_run.toml (q 0.95, D cross-fitted on this run's successes).
+# Go rule, read from the base records alone (python -m self_forecast_rl.xh base): the arms run if
+#   >= min_alarmed episodes are alarmed; otherwise stop before any arm, and the authors decide.
+#   Projection: 70-90 alarms (XR-1 discovery 83, of them 18 false).
+# Arms on every alarmed episode, on L4, live replay, seeds shared by index j
+#   (policy_seed(task, episode, 100 + j)): placebo AUfreshL G 4, home G 4, reseed G 4, AUsameL.
+#   reseed has G 4 here and G 2 in the ten earlier runs: the per-alarm mean has the same
+#   expectation and less sampling noise. Draws j = 0, 1 are the earlier design; the primary
+#   contrast restricted to them is reported next to the main one.
+#
+# PRIMARY: tau_return = home - reseed, the mean over alarmed episodes with every arm, 90% CI by
+#   bootstrap over episodes within task; reading as 08_pi05.toml with margin m = 0.05:
+#   BENEFICIAL    mean >= m and CI90 lower bound > 0
+#   HARMFUL       mean <= -m and CI90 upper bound < 0
+#   EQUIVALENT    CI90 inside (-m, +m)
+#   INCONCLUSIVE  otherwise
+# Power, from the draw-level variances of data/c4_xr1 with G 4 / 4: at 80 alarms the 95% CI
+#   half-width is ~0.062; P(EQUIVALENT) ~0 even if the true effect is 0. The run can detect or
+#   exclude an effect of ~0.10; it cannot establish equivalence. INCONCLUSIVE is the most likely
+#   reading and is reported as such, with the effects its CI excludes.
+# Expectation, stated before the data: near zero, negative on ScrubCuttingBoard (a steady grip is
+#   part of the task; GR00T home 0/64 there).
+#
+# What the paper may say, fixed now:
+#   BENEFICIAL    the held-out result depends on the policy; the summary for held-out tasks changes.
+#   HARMFUL       the cost of returning on held-out tasks is not specific to GR00T.
+#   EQUIVALENT    home adds nothing (within 0.05) on held-out tasks for a second policy.
+#   INCONCLUSIVE  "no benefit was established for XR-1 either", with the CI; not "the conclusion
+#                 generalises across policies".
+#   The run is reported whatever the reading: a row in the run table, and the pooled estimates of
+#   the paper recomputed over all eleven runs by the paper's own rules (figs/claims.py). The
+#   ten-run pooled estimate (+1.9 pp, 95% CI 0.1 to 3.8) stays in the text next to it. The gripper
+#   run on held-out tasks is added as one run; no other run, arm or episode is dropped or added.
+#
+# Secondary (CIs, no decision, no multiplicity correction):
+#   S1 XR-1 on all eight tasks: home - reseed over data/c4_xr1 and data/c4_xr1h.
+#   S2 XR-1 minus GR00T of home - reseed on the held-out tasks (data/c4_s2, gripper alarm), each
+#      over its own alarms, bootstrap over the shared scenes within task.
+#   S3 home - reseed on false alarms and on alarmed failures apart; per task.
+#   S4 tau_reroll, tau_total, base - placebo, B1-B3, as 08_pi05.toml.
+# Sanity (else no verdict): replay failures <= max_replay_fail; >= min_alarmed alarmed episodes
+#   with every arm.
+# Cost: base ~400 x 206 s / 6 workers ~ 3.8 h; arms ~80 x 13 items x 169 s / 6 ~ 6.1 h; setup
+#   ~0.6 h per VM: ~11-13 h of L4 at 2.33 CU/h, ~26-31 CU.
+#
+# Commands (from code/; s3_launch.sh takes an L4, pushes HEAD, sets up, starts, watches, pulls,
+# stops the VM):
+#   XH="N=6 POLICY=xr1 POLICY_PY=.venv-xr1/bin/python C4_DATA=data/c4_xr1h \
+#     C4_SEEDS=projects/self_forecast_rl/configs/s2_seeds.json \
+#     TASKS=KettleBoiling,LoadDishwasher,ScrubCuttingBoard,StoreLeftoversInBowl"
+#   L=projects/self_forecast_rl/scripts/s3_launch.sh; P=projects/self_forecast_rl/scripts/c4_parallel.sh
+#   base:  S=xh JOB=xh_base WDATA=data/c4_xr1h SETUP_XR1=1 \
+#          EXTRA="data/c4_s2/base/KettleBoiling data/c4_s2/base/LoadDishwasher \
+#                 data/c4_s2/base/ScrubCuttingBoard data/c4_s2/base/StoreLeftoversInBowl" \
+#          CMD="PHASES=base EPISODES=100 C4_META_FROM=data/c4_s2 $XH bash $P" bash $L
+#          (resuming after a lost VM: add data/c4_xr1h/base to EXTRA)
+#   go:    python -m self_forecast_rl.xh base
+#   arms:  k = 0 and 1, two VMs: S=xh$k JOB=xh_arms$k WDATA=data/c4_xr1h SETUP_XR1=1 \
+#          EXTRA=data/c4_xr1h/base CMD="SHARD=$k/2 PHASES=branch_audit_l,branch_r3 C4_S2=1 \
+#          C4_S2_GATES=projects/self_forecast_rl/17_xr1_heldout.toml C4_OBS_PHASE=live $XH \
+#          bash $P" bash $L
+#   read:  python -m self_forecast_rl.xh report
+#
+# Change log
+# 2026-12-24 04:15, base complete (400 records, one L4, 2026-12-23 22:47 - 2026-12-24 03:32; seven
+#   earlier requests for an L4 got none), no arm run. Reset state equal to GR00T's on 400/400
+#   episodes. Setup check passed on the first 20 records (11 successes, no traceback).
+#   Base SR: KettleBoiling 55/100, LoadDishwasher 34/100, ScrubCuttingBoard 82/100,
+#   StoreLeftoversInBowl 68/100 (239/400; GR00T 232/400 on the same scenes). Alarmed 15 / 32 / 8 /
+#   28 = 83 (false alarms 3 / 3 / 5 / 5 = 16) >= min_alarmed 60: GO. The arms run next, two shards.
+#   Cost so far 15.7 CU (the L4 is billed 2.73 CU/h, not 2.33).
+# 2026-12-24 15:10, interim look at the authors' request, 839 of 1,079 arm items pulled, 50 of 83
+#   alarms with every draw (13 of the 16 false alarms among them): home - reseed -0.110, 95% CI
+#   [-0.215, -0.010]. Not the reading. The run goes on to all 83 alarms; sample size, arms, rules
+#   and analysis unchanged. Shard 1 runs on the first VM (the second never got an L4, 43 tries).
+# 2026-12-24 18:50, RESULT. 1,079 of 1,079 arm items, all 83 alarms with every arm; both shards on
+#   one VM, finished 18:47, VM stopped. One failed item (KettleBoiling 030 AUsameL, "policy server"
+#   on the first server call; not in any contrast): replay failures 0.0009. AUsameL: strict
+#   reproduction 42/82 (XR-1 discovery 57/83); same outcome as the base 77/82 (79/83).
+#   Rates: placebo 0.205, reseed 0.208, home 0.136 (base 0.193).
+#   PRIMARY tau_return -0.072, CI90 [-0.136, -0.012], CI95 [-0.148, 0.000]: HARMFUL by the rule.
+#   The CI95 touches 0. With j = 0, 1 of reseed only: -0.069, CI90 [-0.133, -0.009].
+#   S1 XR-1, eight tasks (166 alarms): -0.027, CI95 [-0.077, +0.023].
+#   S2 XR-1 minus GR00T: -0.043, CI95 [-0.136, +0.045] (31 scenes alarmed in both).
+#   S3 false alarms (16) -0.563, CI95 [-0.781, -0.328]; failures (67) +0.045 [+0.015, +0.075].
+#      Kettle -0.083, LoadDishwasher -0.055, Scrub -0.188, StoreLeftovers -0.054: every task below
+#      0, none with a CI90 that excludes 0.
+#   S4 tau_reroll +0.003 (EQUIVALENT); tau_total -0.069, CI90 [-0.133, -0.009]; B1 home - matched
+#      -0.006 [-0.072, +0.057]; B2 gate NOT SHOWN.
+#   Pooled by the rules of figs/claims.py (scene bootstrap, CI95; paper files not changed yet):
+#      ten runs +1.9 pp [0.1, 3.8] (reproduced), eleven runs +1.3 pp [-0.6, 3.1], CI90 [-0.3, 2.8].
+#      This run by the same bootstrap: -7.2 pp [-15.1, -0.3].
+#   Cost: 55.4 CU in all, against 26-31 declared.
+# 2026-12-24 19:30, scan of the 1,362 videos of this run (scripts/egl_scan.py), after the result. By the
+#   rule of the earlier runs (a frame with all three cameras black or flat), two rollouts are left out:
+#   LoadDishwasher 023, reseed, j = 2 and 3. Both failed, as did j = 0 and 1: no estimate above changes.
+
+[s2]  # read by c4_rollouts.py under C4_S2=1 C4_S2_GATES=projects/self_forecast_rl/17_xr1_heldout.toml
+episodes_per_task = 100
+chunk = 16  # XR-1 executes 16 actions per call
+placebo_group_size = 4
+r3_methods = ["home", "reseed"]
+r3_group_sizes = { home = 4, reseed = 4 }
+equivalence_margin = 0.05
+min_effect = 0.05
+n_boot = 10000
+max_replay_fail = 0.05
+min_alarmed = 60
+
+[budget]
+cost_steps = 172
+tau = 1.0
+ratio_cap = 3.0

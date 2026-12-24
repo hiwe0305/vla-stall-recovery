@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from dataclasses import replace
 
 import numpy as np
 
@@ -64,8 +65,8 @@ def groot(s: Stall) -> bool:
 
 
 def counts(S) -> dict:
-    heldout = [{(s.task, s.scene) for s in S if s.run == r} for r in HELD_OUT]
-    episodes = {("gr00t_full_heldout" if s.run in HELD_OUT else s.run, s.task, s.scene) for s in S}
+    heldout = [{(s.task, s.scene) for s in S if s.run == r} for r in ("gr00t_full_heldout", "gr00t_full_heldout_scene")]
+    episodes = {(get_run(s.run).episodes_of or s.run, s.task, s.scene) for s in S}
     replays = [
         r
         for run in runs().values()
@@ -112,6 +113,7 @@ def pooled(S) -> dict:
     after_first = GROOT_DISCOVERY[1:]
     pools = {
         "all": lambda s: True,
+        "first_ten_runs": lambda s: s.run != "xr1_heldout",
         "all_without_presoakpan": other,
         "all_without_groot_presoakpan": lambda s: not (groot(s) and presoak(s)),
         "full_data_heldout_and_fresh": lambda s: s.run in later[:2],
@@ -132,6 +134,11 @@ def pooled(S) -> dict:
     return {k: comparisons([s for s in S if f(s)]) for k, f in pools.items()}
 
 
+def first_requery(s: Stall, n: int = 2) -> Stall:
+    """The stall with only its first Re-query rollouts; xr1_heldout has four, the other runs two."""
+    return replace(s, rollouts={**s.rollouts, "requery": s.rollouts["requery"][:n]})
+
+
 def who_gains(S) -> dict:
     """Lost, uncertain and false-alarm stalls (post hoc)."""
     out = {}
@@ -143,7 +150,7 @@ def who_gains(S) -> dict:
     false = [s for s in S if s.group == "false_alarm"]
     # sensitivity: "lost" defined by two of the four Continue rollouts only
     two = [
-        s
+        first_requery(s)
         for s in S
         if not s.original_success
         and len(s.rollouts["continue"]) == 4
@@ -155,11 +162,41 @@ def who_gains(S) -> dict:
         "lost_heldout": diff([s for s in lost if s.run in HELD_OUT]),
         "lost_without_reki": diff([s for s in lost if s.run != "reki"]),
         "lost_by_rollouts_3_and_4": diff(two),
+        "original_failed": comparisons([s for s in S if not s.original_success]),
+        "false_alarm_first_ten_runs": comparisons([s for s in false if s.run != "xr1_heldout"]),
+        "false_alarm_without_scrubcuttingboard": diff([s for s in false if s.task != "ScrubCuttingBoard"]),
         "false_alarm_gripper": diff([s for s in false if s.run != "gr00t_full_heldout_scene"]),
         "false_alarm_scene": diff([s for s in false if s.run == "gr00t_full_heldout_scene"]),
         "false_alarm_continue_always_succeeds": pct(np.mean([s.success("continue") == 1 for s in false])),
     }
     return out
+
+
+def xr1_heldout(S) -> dict:
+    """The last run: false alarms and failures apart, and Re-query as in the other runs."""
+    T = [s for s in S if s.run == "xr1_heldout"]
+    return {
+        "false_alarm": comparisons([s for s in T if s.original_success]),
+        "original_failed": comparisons([s for s in T if not s.original_success]),
+        "first_two_requery": diff([first_requery(s) for s in T]),
+        "stopped_more_than_10cm_short": pct(np.mean([s.return_error > ARRIVED_M for s in T])),
+    }
+
+
+def by_arrival(S) -> dict:
+    """Whether the first return came within 10 cm of the start pose (post hoc, and measured after the alarm)."""
+    groups = {
+        "false_alarm": lambda s: s.group == "false_alarm",
+        "false_alarm_xr1_heldout": lambda s: s.group == "false_alarm" and s.run == "xr1_heldout",
+        "lost": lambda s: s.group == "lost",
+    }
+    return {
+        name: {
+            "arrived": comparisons([s for s in S if keep(s) and s.return_error <= ARRIVED_M]),
+            "not_arrived": comparisons([s for s in S if keep(s) and s.return_error > ARRIVED_M]),
+        }
+        for name, keep in groups.items()
+    }
 
 
 def stalled_stage(S) -> dict:
@@ -442,6 +479,8 @@ def compute() -> dict:
         "runs": per_run(S),
         "pools": pooled(S),
         "who_gains": who_gains(S),
+        "xr1_heldout": xr1_heldout(S),
+        "by_arrival": by_arrival(S),
         "stalled_stage": stalled_stage(S),
         "robustness": robustness(S),
         "returns": returns(S),

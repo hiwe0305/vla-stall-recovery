@@ -20,6 +20,7 @@ messages). Rules, thresholds, dates and numbers are unchanged.
 | `13_less_data`, `14_less_data_fresh` | `gr00t_30p`, `gr00t_10p`; `gr00t_10p_fresh` |
 | `15_extra_time` | `gr00t_30p_extra`, `gr00t_10p_extra` |
 | `16_stage_start_online` | `gr00t_full_fresh_stage_start` |
+| `17_xr1_heldout` | `xr1_heldout` |
 
 ## Old and new names
 
@@ -37,7 +38,7 @@ messages). Rules, thresholds, dates and numbers are unchanged.
 | trigger; branch item | alarm; rollout |
 | tau_return; tau_reroll; tau_total | Home − Re-query; Re-query − Continue; Home − Continue |
 | C4, R2, R3, audit; step 2 (S2); step 3 (S3) part R | `gr00t_full`; `gr00t_full_heldout`; `gr00t_full_fresh` |
-| P5-S, RK, XR, TRIG, CP (G30, G10), CPR, HX, BC-REP | the runs of files 08 to 16 |
+| P5-S, RK, XR, TRIG, CP (G30, G10), CPR, HX, BC-REP, XH | the runs of files 08 to 17 |
 | CU | compute units of the cloud service |
 
 File names such as `c4_rollouts.py`, `s2_seeds.json` or `data/c4_rep` belong to the original code.

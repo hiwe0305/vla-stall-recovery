@@ -12,7 +12,7 @@
 #   arms          rollouts per stall
 #   extra_steps   continue this many steps past the step limit
 #   items         run only the rollouts listed in items/<file>
-#   main          the comparison planned for the run (Table 3)
+#   main          the comparison planned for the run (Table 4)
 
 [gr00t_full]
 label = "GR00T, full (first run)"
@@ -142,6 +142,18 @@ tasks = ["PreSoakPan", "RinseSinkBasin", "StackBowlsCabinet", "WashLettuce"]
 episodes = 60
 alarm = "gripper"
 arms = { continue = 4, requery = 2, home = 4, same_seed = 1 }
+main = ["home", "requery"]
+
+[xr1_heldout]   # four Re-query rollouts per stall; the other runs have two
+label = "XR-1, held-out tasks"
+policy = "xr1"
+checkpoint = "xr1-robocasa365"
+seeds = "heldout.json"
+scenes_of = "gr00t_full_heldout"
+tasks = ["KettleBoiling", "LoadDishwasher", "ScrubCuttingBoard", "StoreLeftoversInBowl"]
+episodes = 100
+alarm = "gripper"
+arms = { continue = 4, requery = 4, home = 4, same_seed = 1 }
 main = ["home", "requery"]
 
 [gr00t_30p_extra]

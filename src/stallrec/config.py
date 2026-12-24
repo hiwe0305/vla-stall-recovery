@@ -19,10 +19,11 @@ CHECKPOINTS = Path(os.environ.get("STALLREC_CHECKPOINTS", ROOT / "checkpoints"))
 OUTPUTS = Path(os.environ.get("STALLREC_OUTPUTS", ROOT / "outputs"))
 RESULTS = ROOT / "results"
 
-# The ten runs of the audit and what they are pooled into.
+# The eleven runs of the audit and what they are pooled into.
 GROOT_DISCOVERY = ("gr00t_full", "gr00t_full_fresh", "gr00t_30p", "gr00t_10p", "gr00t_10p_fresh")
-OTHER_POLICIES = ("pi05", "reki", "xr1")
-HELD_OUT = ("gr00t_full_heldout", "gr00t_full_heldout_scene")
+OTHER_DISCOVERY = ("pi05", "reki", "xr1")
+HELD_OUT = ("gr00t_full_heldout", "gr00t_full_heldout_scene", "xr1_heldout")
+OTHER_POLICIES = (*OTHER_DISCOVERY, "xr1_heldout")
 # The order in which stalls enter the bootstrap; another order gives the same estimates, but moves
 # some interval limits by about 0.1 points.
 AUDIT = (
@@ -36,8 +37,9 @@ AUDIT = (
     "pi05",
     "reki",
     "xr1",
+    "xr1_heldout",
 )
-TABLE_ORDER = GROOT_DISCOVERY + OTHER_POLICIES + HELD_OUT
+TABLE_ORDER = GROOT_DISCOVERY + OTHER_DISCOVERY + HELD_OUT
 
 
 @dataclass(frozen=True)

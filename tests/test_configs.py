@@ -58,6 +58,7 @@ def test_perfect_timing():
         ("reki", "09_reki", 75),
         ("xr1", "10_xr1", 100),
         ("gr00t_full_heldout_scene", "11_scene_alarm", 100),
+        ("xr1_heldout", "17_xr1_heldout", 100),
         ("gr00t_30p", "13_less_data", 50),
         ("gr00t_10p", "13_less_data", 50),
         ("gr00t_10p_fresh", "14_less_data_fresh", 60),
