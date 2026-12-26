@@ -1,4 +1,4 @@
-"""The six tables of the paper, as Markdown -> results/tables.md.
+"""The tables of the paper and its Online Resource 1, and the counts of Fig. 5, as Markdown -> results/tables.md.
 
 python -m stallrec.analysis.tables"""
 
@@ -53,7 +53,7 @@ def build(R: dict) -> str:
             [
                 get_run(name).label,
                 r["episodes"],
-                f"{r['base_success']:.0f}",
+                int(r["base_success"] + 0.5),
                 f"{d['n']} ({r['false_alarms']})",
                 *(r["success"][a] for a in ("continue", "requery", "home")),
                 interval(d),
@@ -93,21 +93,74 @@ def build(R: dict) -> str:
         )
     )
     rows = []
+    for name, label in (
+        ("all", "All stalls"),
+        ("all_without_presoakpan", "All stalls without PreSoakPan"),
+        ("lost", "Lost cases"),
+        ("uncertain", "Uncertain cases"),
+        ("false_alarm", "False alarms"),
+        ("false_alarm_groot_and_pi05", "False alarms, GR00T and pi0.5"),
+    ):
+        d = R["lost_time"][name]
+        rates = (d["success"][a] for a in ("requery", "requery_shortened", "home"))
+        rows.append([label, d["n"], *rates, interval(d["lost_time"]), interval(d["rest"])])
+    out.append(
+        table(
+            "Table 4. Home - Re-query, split into the time lost and the rest of the return",
+            [
+                "Stalls",
+                "n",
+                "Re-query (%)",
+                "Re-query, shortened (%)",
+                "Home (%)",
+                "Lost time (pp, 95% CI)",
+                "Rest of the return (pp, 95% CI)",
+            ],
+            rows,
+        )
+    )
+    rows = []
+    for name, label in (
+        ("all", "All stalls"),
+        ("lost", "Lost cases"),
+        ("false_alarm", "False alarms"),
+        ("all_without_presoakpan", "All stalls without PreSoakPan"),
+    ):
+        for key, left in (("under_400", "under 400"), ("400_to_799", "400 to 799"), ("800_or_more", "800 or more")):
+            d = R["by_time_left"][name][key]
+            rates = (d["success"][a] for a in ("continue", "requery", "home"))
+            rows.append([label, left, d["home-requery"]["n"], *rates, interval(d["home-requery"])])
+    out.append(
+        table(
+            "Table S1. Success by the number of steps left at the alarm",
+            ["Stalls", "Steps left", "n", "Continue (%)", "Re-query (%)", "Home (%)", "Home - Re-query (pp, 95% CI)"],
+            rows,
+        )
+    )
+    rows = []
     for name, run in runs().items():
         if run.main:
             d = R["runs"][name]["-".join(run.main)]
+            compared = " - ".join(NAMES[a] for a in run.main)
+            result = reading(d, margin, harm_rule=run.main[1] == "requery")
+            if name == "gr00t_full":
+                # planned over all its episodes, where one without an alarm counts as 0, for the best of the
+                # returns; Home was the best. The plan had a rule for a benefit only.
+                d, compared = R["first_run_targets"]["planned_all_episodes"], "Best return (Home) - Re-query"
+                result = "benefit" if d["est"] >= margin and d["ci95"][0] > 0 else "no benefit shown"
             rows.append(
                 [
                     run.label,
-                    " - ".join(NAMES[a] for a in run.main),
+                    compared,
                     interval(d, "ci90"),
-                    reading(d, margin, harm_rule=run.main[1] == "requery"),
+                    result,
+                    f"{R['planned_tests'][name]['p_holm']:.3f}",
                 ]
             )
     out.append(
         table(
-            "Table 4. The comparison planned for each run, in the order of the runs",
-            ["Run", "Planned comparison", "Difference (pp, 90% CI)", "Reading"],
+            "Table S2. The comparison planned for each run, in the order of the runs (first run: all 200 episodes)",
+            ["Run", "Planned comparison", "Difference (pp, 90% CI)", "Reading", "Holm-adjusted p"],
             rows,
         )
     )
@@ -124,7 +177,7 @@ def build(R: dict) -> str:
             for n in names
         ]
         out.append(
-            table(f"Table 5. Home - Re-query by task (pp, stalls in parentheses), {kind} tasks", ["Run", *tasks], rows)
+            table(f"Table S3. Home - Re-query by task (pp, stalls in parentheses), {kind} tasks", ["Run", *tasks], rows)
         )
     rows = [
         [
@@ -136,7 +189,7 @@ def build(R: dict) -> str:
     ]
     out.append(
         table(
-            "Table 6. Successful rollouts from the three stalls of Fig. 5",
+            "Fig. 5. Successful rollouts from the three stalls",
             ["Stall", "Original", "Continue", "Re-query", "Home"],
             rows,
         )

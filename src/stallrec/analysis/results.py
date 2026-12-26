@@ -17,10 +17,21 @@ from ..config import AUDIT, GROOT_DISCOVERY, HELD_OUT, OTHER_POLICIES, RESULTS, 
 from ..records import load_episodes, load_rollouts, valid
 from ..stages import completed_by, stage_medians
 from .stalls import ARMS, Stall, by_stall, load_audit
-from .statistics import bootstrap, bootstrap_difference, cluster_t, equal_weight, pct
+from .statistics import (
+    beta_binomial,
+    bootstrap,
+    bootstrap_difference,
+    cluster_t,
+    equal_weight,
+    holm,
+    p_values,
+    pct,
+    slope_within,
+)
 
 TAP = "turn_on_sink_water"
 ARRIVED_M = 0.1
+STEPS_LEFT = {"under_400": (0, 400), "400_to_799": (400, 800), "800_or_more": (800, 10**9)}
 
 
 def success(s: Stall, arm: str) -> float:
@@ -114,6 +125,8 @@ def pooled(S) -> dict:
     pools = {
         "all": lambda s: True,
         "first_ten_runs": lambda s: s.run != "xr1_heldout",
+        "without_first_run": lambda s: s.run != "gr00t_full",
+        "without_first_run_and_presoakpan": lambda s: s.run != "gr00t_full" and other(s),
         "all_without_presoakpan": other,
         "all_without_groot_presoakpan": lambda s: not (groot(s) and presoak(s)),
         "full_data_heldout_and_fresh": lambda s: s.run in later[:2],
@@ -196,6 +209,129 @@ def by_arrival(S) -> dict:
             "not_arrived": comparisons([s for s in S if keep(s) and s.return_error > ARRIVED_M]),
         }
         for name, keep in groups.items()
+    }
+
+
+def by_time_left(S) -> dict:
+    """Steps left before the deadline at the alarm (post hoc; the cut points were chosen after seeing the data)."""
+    groups = {
+        "all": lambda s: True,
+        "lost": lambda s: s.group == "lost",
+        "false_alarm": lambda s: s.group == "false_alarm",
+        "all_without_presoakpan": other,
+    }
+    out = {}
+    for name, keep in groups.items():
+        T = [s for s in S if keep(s)]
+        out[name] = {
+            b: comparisons([s for s in T if lo <= s.horizon - s.alarm < hi]) for b, (lo, hi) in STEPS_LEFT.items()
+        }
+        out[name]["per_400_steps_within_task"] = slope_within(
+            [s.success("home") - s.success("requery") for s in T],
+            [(s.horizon - s.alarm) / 400 for s in T],
+            [s.task for s in T],
+            [s.scene for s in T],
+        )
+    return out
+
+
+def requery_shortened(s: Stall) -> float:
+    """Success of Re-query if its deadline came earlier by the mean duration of the first return at this stall:
+    an estimate of waiting in place that long and then querying."""
+    return float(
+        np.mean([bool(r["success"]) and r["success_step"] + s.return_steps <= s.horizon for r in s.rollouts["requery"]])
+    )
+
+
+def lost_time(S) -> dict:
+    """Home minus Re-query, split into the time the return takes and the rest of the return (post hoc).
+    Assumes that the scene stays still during the wait and that the policy then acts as it did without one."""
+    history = ("reki", "xr1", "xr1_heldout")  # these policies also use past observations
+    groups = {
+        "all": lambda s: True,
+        "all_without_presoakpan": other,
+        "groot_presoakpan": lambda s: groot(s) and presoak(s),
+        "lost": lambda s: s.group == "lost",
+        "uncertain": lambda s: s.group == "uncertain",
+        "false_alarm": lambda s: s.group == "false_alarm",
+        "lost_groot_and_pi05": lambda s: s.group == "lost" and s.run not in history,
+        "false_alarm_groot_and_pi05": lambda s: s.group == "false_alarm" and s.run not in history,
+    }
+    out = {}
+    for name, keep in groups.items():
+        T = [s for s in S if keep(s)]
+        short, scenes = [requery_shortened(s) for s in T], [s.scene for s in T]
+        out[name] = {
+            "n": len(T),
+            "success": {
+                "requery": rate(T, "requery"),
+                "requery_shortened": pct(np.mean(short)),
+                "home": rate(T, "home"),
+            },
+            "lost_time": bootstrap([v - s.success("requery") for v, s in zip(short, T)], scenes),
+            "rest": bootstrap([s.success("home") - v for v, s in zip(short, T)], scenes),
+        }
+    return out
+
+
+def lost_label(S) -> dict:
+    """How far the label "lost" depends on having four Continue rollouts (post hoc)."""
+    four = [s for s in S if not s.original_success and len(s.rollouts["continue"]) == 4]
+
+    def wins_in_last(s: Stall, k: int) -> int:
+        return sum(bool(r["success"]) for r in s.rollouts["continue"][4 - k :])
+
+    wins = Counter(wins_in_last(s, 4) for s in four)
+    a, b = beta_binomial(wins, 4)
+    chance = np.random.default_rng(0).beta(a, b + 4, 1_000_000)  # of a stall without a success in four
+    return {
+        # the label from the last k Continue rollouts, the gain from the first two Re-query rollouts
+        "gain_by_continue_rollouts": {
+            str(k): diff([first_requery(s) for s in four if not wins_in_last(s, k)]) for k in (1, 2, 3, 4)
+        },
+        "stalls_by_continue_successes": {str(k): wins[k] for k in sorted(wins)},
+        "beta_binomial": {
+            "a": round(a, 3),
+            "b": round(b, 3),
+            "mean_if_no_success": pct(a / (a + b + 4)),
+            "above_10_percent": pct((chance > 0.1).mean()),
+            "above_20_percent": pct((chance > 0.2).mean()),
+        },
+    }
+
+
+def one_intervention(S) -> dict:
+    """Rollouts that needed a second intervention count as failures, in both arms (post hoc)."""
+
+    def once(s: Stall, arm: str) -> float:
+        return float(np.mean([bool(r["success"]) and len(r["recoveries"]) <= 1 for r in s.rollouts[arm]]))
+
+    groups = {"all": S, **{g: [s for s in S if s.group == g] for g in ("lost", "false_alarm")}}
+    return {name: diff(T, outcome=once) for name, T in groups.items()}
+
+
+def planned_tests(S) -> dict:
+    """The planned comparison of each run with a Holm correction over all of them. The correction was
+    not part of the plans. The first run also counts its episodes without an alarm, as a difference of 0."""
+    raw = {}
+    for name, run in runs().items():
+        if run.main:
+            a, b = run.main
+            T = [s for s in S if s.run == name]
+            values, scenes = [s.success(a) - s.success(b) for s in T], [s.scene for s in T]
+            if name == "gr00t_full":
+                rest = sum(len(v) for v in load_episodes(run).values()) - len(T)
+                values, scenes = values + [0.0] * rest, scenes + [("no alarm", i) for i in range(rest)]
+            raw[name] = p_values(values, scenes, protocol()["analysis"]["margin_pp"] / 100)
+    zero, equal = (holm({k: v[i] for k, v in raw.items()}) for i in (0, 1))
+    return {
+        k: {
+            "p": round(v[0], 4),
+            "p_holm": round(zero[k], 3),
+            "p_equivalence": round(v[1], 4),
+            "p_equivalence_holm": round(equal[k], 3),
+        }
+        for k, v in raw.items()
     }
 
 
@@ -481,6 +617,11 @@ def compute() -> dict:
         "who_gains": who_gains(S),
         "xr1_heldout": xr1_heldout(S),
         "by_arrival": by_arrival(S),
+        "by_time_left": by_time_left(S),
+        "lost_time": lost_time(S),
+        "lost_label": lost_label(S),
+        "one_intervention": one_intervention(S),
+        "planned_tests": planned_tests(S),
         "stalled_stage": stalled_stage(S),
         "robustness": robustness(S),
         "returns": returns(S),

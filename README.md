@@ -47,13 +47,15 @@ We save the simulator state at each stall and compare three ways to go on:
 | XR-1 on the four held-out tasks | **−7.2** | −15.1 to −0.3 |
 
 **1. There is no clear gain on average.** GR00T gains on PreSoakPan. Elsewhere we found no clear gain, and on tasks held out
-from the design of the procedure XR-1 lost success. Before that last run the average over ten runs was +1.9 (0.1 to 3.8).
+from the design of the procedure XR-1 did worse, a result that does not survive a Holm correction over the eleven planned tests.
+The gain of GR00T trained on 10% of the data does (adjusted p = 0.004 in its repeat). Before that last run the average over ten runs was +1.9 (0.1 to 3.8).
 
 <p align="center"><img src="assets/readme/runs.png" width="80%" alt="Home minus Re-query in each of the eleven runs, with PreSoakPan shown separately from the other tasks."></p>
 
 **2. Going home rescues lost episodes and breaks good ones.** It helps when continuing would fail anyway (+5.3 points), and
 hurts when the alarm was false, that is, when the original episode went on to succeed (−21.6 points).
 When the return came within 10 cm of the start pose, false alarms still cost 15.5 points.
+With fewer than 400 steps left at the alarm, Home hardly helped lost episodes (+0.1) and false alarms cost 54.4 points.
 
 <p align="center"><img src="assets/readme/who_gains.png" width="80%" alt="Effect of Home for lost, uncertain and false-alarm stalls, and the contribution of each group to the average of 1.3 points."></p>
 
@@ -79,7 +81,7 @@ git clone https://github.com/hiwe0305/vla-stall-recovery && cd vla-stall-recover
 pip install -e ".[figures,dev]"
 scripts/download_data.sh             # 470 MB unpacked, into data/runs
 python -m stallrec.analysis.results  # every number of the paper -> results/results.json
-python -m stallrec.analysis.tables   # Tables 1 to 6             -> results/tables.md
+python -m stallrec.analysis.tables   # Tables 1 to 4, S1 to S3   -> results/tables.md
 python -m stallrec.figures           # Figures 1 to 5            -> results/figures/
 pytest                               # about 3 min
 ```

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 
 import numpy as np
@@ -73,6 +74,74 @@ def equal_weight(values, strata, clusters) -> dict:
     return {
         "est": pct((total.sum(1) / size.sum(1)).mean()),
         "ci95": [pct(q) for q in np.percentile(means, [2.5, 97.5])],
+    }
+
+
+def _tail(z: float) -> float:
+    return 0.5 * math.erfc(z / math.sqrt(2))
+
+
+def p_values(values, clusters, margin: float) -> tuple[float, float]:
+    """Two-sided p against a mean of zero, and p of the equivalence test with +-`margin`. Both are
+    normal, with the standard error of the cluster bootstrap."""
+    cfg = protocol()["analysis"]
+    groups = defaultdict(list)
+    for v, c in zip(values, clusters):
+        groups[c].append(v)
+    total = np.array([sum(v) for v in groups.values()], float)
+    size = np.array([len(v) for v in groups.values()], float)
+    draw = np.random.default_rng(cfg["seed"]).integers(0, len(total), (cfg["n_boot"], len(total)))
+    se = float((total[draw].sum(1) / size[draw].sum(1)).std())
+    est = abs(float(total.sum() / size.sum()))
+    return 2 * _tail(est / se), _tail((margin - est) / se)
+
+
+def holm(p: dict) -> dict:
+    """Holm-adjusted p values."""
+    out, top = {}, 0.0
+    for i, k in enumerate(sorted(p, key=p.get)):
+        top = max(top, min(1.0, (len(p) - i) * p[k]))
+        out[k] = top
+    return out
+
+
+def beta_binomial(counts: dict[int, int], n: int) -> tuple[float, float]:
+    """Maximum-likelihood a, b of a beta-binomial for how many of n rollouts succeeded at each stall
+    (successes -> number of stalls), from a grid."""
+
+    def lbeta(x, y):
+        return math.lgamma(x) + math.lgamma(y) - math.lgamma(x + y)
+
+    def likelihood(ab):
+        a, b = ab
+        return sum(m * (lbeta(a + k, b + n - k) - lbeta(a, b)) for k, m in counts.items())
+
+    a, b = max(((a, b) for a in np.geomspace(0.005, 3, 200) for b in np.geomspace(0.05, 40, 200)), key=likelihood)
+    return float(a), float(b)
+
+
+def slope_within(values, x, strata, clusters) -> dict:
+    """Slope of values on x from least squares with one intercept per stratum; the bootstrap
+    resamples clusters."""
+    cfg = protocol()["analysis"]
+    names, seeds = sorted(set(strata)), sorted(set(clusters))
+    row = {c: i for i, c in enumerate(seeds)}
+    X = np.array([[a] + [s == n for n in names] for a, s in zip(x, strata)], float)
+    k = X.shape[1]
+    xx, xy = np.zeros((len(seeds), k, k)), np.zeros((len(seeds), k))
+    for i, (v, c) in enumerate(zip(values, clusters)):
+        xx[row[c]] += np.outer(X[i], X[i])
+        xy[row[c]] += X[i] * v
+
+    def fit(w):
+        return (np.linalg.pinv(np.tensordot(w, xx, 1)) @ np.tensordot(w, xy, 1)[..., None])[:, 0, 0]
+
+    n = len(seeds)
+    w = np.random.default_rng(cfg["seed"]).multinomial(n, np.ones(n) / n, cfg["n_boot"]).astype(float)
+    return {
+        "est": pct(fit(np.ones((1, n)))[0]),
+        "ci95": [pct(q) for q in np.percentile(fit(w), [2.5, 97.5])],
+        "n": len(X),
     }
 
 

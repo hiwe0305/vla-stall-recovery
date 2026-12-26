@@ -12,7 +12,7 @@
 #   arms          rollouts per stall
 #   extra_steps   continue this many steps past the step limit
 #   items         run only the rollouts listed in items/<file>
-#   main          the comparison planned for the run (Table 4)
+#   main          the comparison planned for the run (Table S2)
 
 [gr00t_full]
 label = "GR00T, full (first run)"
